@@ -6,9 +6,6 @@ mlruns/
 ./data
 data/
 
-# PDF
-*.pdf
-
 # LaTeX bullshit;
 *.aux
 *.log

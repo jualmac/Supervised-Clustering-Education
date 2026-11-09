@@ -1,0 +1,145 @@
+\documentclass{article}
+
+
+\usepackage{PRIMEarxiv}
+\usepackage{booktabs} % Required for professional table rules (\toprule, \midrule, \bottomrule)
+\usepackage{tabularx} % Required for flexible column widths
+\usepackage[utf8]{inputenc} % allow utf-8 input
+\usepackage[T1]{fontenc}    % use 8-bit T1 fonts
+\usepackage{hyperref}       % hyperlinks
+\usepackage{url}            % simple URL typesetting
+\usepackage{booktabs}       % professional-quality tables
+\usepackage{amsfonts}       % blackboard math symbols
+\usepackage{nicefrac}       % compact symbols for 1/2, etc.
+\usepackage{microtype}      % microtypography
+\usepackage{lipsum}
+\usepackage{fancyhdr}       % header
+\usepackage{graphicx}       % graphics
+\usepackage{amsmath}
+\graphicspath{{media/}}     % organize your images and other figures under media/ folder
+
+%Header
+\pagestyle{fancy}
+\thispagestyle{empty}
+\rhead{ \textit{ }} 
+
+% Update your Headers here
+\fancyhead[LO]{\textit{Development of a unified metric for the educational trajectory in the Brazilian public school system}}
+% \fancyhead[RE]{Firstauthor and Secondauthor} % Firstauthor et al. if more than 2 - must use \documentclass[twoside]{article}
+
+  
+%% Title
+\title{Development of a unified metric for the educational trajectory in the Brazilian public school system
+%%%% Cite as
+%%%% Update your official citation here when published 
+\thanks{\textit{\underline{Citation}}: 
+\textbf{Authors. Title. Pages.... DOI:000000/11111.}} 
+}
+
+\author{
+  Francisco Jairan Dionizio Pedro, Juliano Almeida Machado, \\
+  Institute of Informatics \\
+  Federal University of Rio Grande do Sul (UFRGS) \\
+  Porto Alegre, Brazil \\
+  \texttt{\{jairan.dionizio, juliano.machado\}@inf.ufrgs.br} \\
+}
+
+
+\begin{document}
+\maketitle
+
+
+\begin{abstract}
+The Brazilian Constitution mandates the Multi-Year Plan (\textit{PPA}) to structure medium-term public expenditure, requiring evidence-based mechanisms to align fiscal allocation with educational needs. This work introduces the Indicator of School Trajectory (\textit{IST}), a composite metric designed to evaluate public education performance across five dimensions: Access, Retention, Inclusion, Protection, and Completion. Combining federal statistics from INEP with state administrative records, the \textit{IST} standardizes multi-source data for all Brazilian municipalities from 2010 to 2025. The index aggregates these dimensions through a weighted arithmetic mean prioritizing equity and persistence, mapping municipal scores onto a five-tier performance scale. The resulting municipal diagnosis provides an empirical basis to guide resource allocation, monitor targets, and inform policy within the \textit{PPA} cycle.
+\end{abstract}
+
+% keywords can be removed
+\keywords{Public Education Policy \and Composite Indicators \and Educational Trajectory}
+
+
+\section{Introduction}
+Article 165 of the 1988 Brazilian Constitution \cite{const} mandates the establishment of a multi-year plan (Plano Plurianual – \textit{PPA}) at the federal level, obligating the public administration to structure medium-term strategies for fiscal resource allocation. The \textit{PPA} outlines the broader guidelines, objectives, and quantitative targets of the federal government, explicitly encompassing capital expenditures, such as public infrastructure investments, associated operational costs, and long-term continuous programs. Enacted through formal legislation, the \textit{PPA} operates on a four-year cycle designed to maintain administrative continuity across political transitions: its coverage begins in the second year of a presidential term and extends through the end of the first year of the subsequent administration.
+
+The legislative process requires the Executive Branch to submit the \textit{PPA} bill to the National Congress at least four months prior to the end of the president's first year in office. Following parliamentary review, debate, and approval, the bill is sanctioned by the President. As the foundational pillar of Brazilian public finance, the \textit{PPA} directly informs the annual drafting of both the Budget Guidelines Law (Lei de Diretrizes Orçamentárias – \textit{LDO}) and the Annual Budget Law (Lei Orçamentária Anual – \textit{LOA}). Furthermore, the Constitution requires that all national, regional, and sectoral development programs remain strictly aligned with the overarching priorities established in the \textit{PPA}.
+
+For medium-term financial planning to yield tangible outcomes, the formulation of the \textit{PPA} must transcend political compromise and rely on evidence-based decision-making. Quantitative modeling, empirical risk assessment, and performance metrics are critical to evaluating structural trade-offs, forecasting revenue constraints, and optimizing resource distribution across competing public demands. This data-driven imperative is particularly crucial in education, a cornerstone sector for long-term socio-economic development. 
+
+However, the efficacy of the \textit{PPA} in education hinges on the precision of its evaluative mechanisms. Rather than dictating policy \textit{a priori}, performance indicators must accurately capture the underlying realities of public education to drive targeted resource allocation and policy adjustments. Without reliable metrics that directly correspond to the proposed strategic goals, budgetary distribution risks becoming decoupled from educational needs.
+
+
+\section{Objectives}
+In order to help the creation of a \textit{PPA} in a effective manner, this work proposes the creation of a composite metric for education evaluation based on public data, for these purposes, this metric will be called Indicator of School Trajectory (IST). The objective of this metric is to evaluate the entire academic trajectory of a student on the public education system, focusing on five distinct dimensions: access, retention, inclusion, protection, and completion.
+
+First, access measures system coverage by contrasting local school-age populations against actual enrollment rates, while tracking the distribution of physical and human resources, such as teacher-to-student ratios and unallocated scholarship budgets. Retention then assesses student persistence across individual grades and full academic cycles, explicitly distinguishing between minor dropouts and adult course cancellations. Inclusion evaluates the representation and integration of sensitive demographic groups, including racial minorities and students with disabilities, within the public school system. Protection quantifies student access to financial aid and social support programs, being effectively a measure of state programs reach and efficiency. Finally, completion evaluates overall cohort efficiency by measuring the proportion of enrolled students who successfully graduate. By synthesizing these five axes into a single evaluative tool, this work aims to provide a data-driven foundation for optimizing budgetary distribution within the \textit{PPA}.
+
+
+\subsection{Data Sources}
+In order to develop a composite metric, it's first necessary to start by collecting the information regarding these five dimensions. For this, this work will use as reference the Rio Grande do Sul Education Indicators Dashboard from the Center for Evidence-Based Education (CEBE) of the Rio Grande do Sul State Department of Education \cite{cebe}. This dashboard served as starting point to understand the different data sources available that are already being used by the government as a reference in knowledge extraction. Therefore, this work also aims to link the aforementioned dimensions with their respective administrative and institutional data sources, as detailed in Table~\ref{tab:educational_dimensions}.
+
+\begin{table}[htbp]
+\centering
+\caption{Operational Dimensions and Corresponding Data Sources}
+\label{tab:educational_dimensions}
+\renewcommand{\arraystretch}{1.4} % Adds comfortable vertical spacing between rows
+\begin{tabularx}{\textwidth}{l p{4cm} X}
+\toprule
+\textbf{Dimension} & \textbf{Operational Focus} & \textbf{Data Source} \\ 
+\midrule
+\textbf{Access}     & Access and Enrollments & INEP -- Censo Escolar (Microdados) \cite{censo} \\ \addlinespace
+\textbf{Retention}  & Flow and Yield & INEP -- Indicadores Educacionais (Taxas de Rendimento) \cite{rend} \\ \addlinespace
+\textbf{Inclusion}  & Socioeconomic Context & INEP -- Nível Socioeconômico (INSE) \cite{econ} \\ \addlinespace
+\textbf{Protection} & Enrollment Information System & SEDUC-UF -- Sistema de Informações* \\ \addlinespace
+\textbf{Completion} & Flow and Yield & INEP -- Indicadores Educacionais (Taxas de Rendimento) \cite{rend} \\ 
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Most of the dataset is sourced from the National Institute for Educational Studies and Research (INEP), a federal agency under Brazil's Ministry of Education (MEC) that conducts national evaluations and generates official educational statistics. In contrast, the Protection dimension is unique, as it relies on state-level administrative records from each of Brazil's Federal Units (UFs). Thus, while the remaining dimensions draw from a centralized national database, evaluating the reach of social protection programs requires integrating decentralized data provided directly by state governments. Furthermore, the evaluation spans a temporal range from 2010 to 2025, covering all municipalities across Brazil.
+
+\section{Methods}
+Given the need for a metric capable of evidencing school trajectories across the dimensions of access, retention, inclusion, protection, and completion, this study introduces the Indicator of School Trajectory (IST): a composite indicator \cite{oecd2008handbook} that structures the evidence base used in public planning processes and that articulates with the specificities of the instruments that constitute this process, with particular emphasis on the Multiyear Plan (\textit{PPA}). Each dimension $X_i$ is first transformed into a standardized scale $X_i^* \in [0, 1]$ using a Min-Max normalization:
+\[
+X_i^* = \frac{X_i - X_{i,\min}}{X_{i,\max} - X_{i,\min}}
+\]
+where $X_{i,\min}$ and $X_{i,\max}$ represent the empirical bounds observed across the target administrative units.
+
+To reflect theoretical and strategic priorities in public education equity, the dimensions are aggregated via a weighted arithmetic mean with total weights $\sum_{i=1}^{5} w_i = 9$. Specifically, \textit{Inclusion} receives the highest weighting ($w_3 = 3$, representing $33.3\%$ of the composite score) to emphasize equity for marginalized groups. \textit{Retention} ($w_2 = 2$, $22.2\%$) and \textit{Protection} ($w_4 = 2$, $22.2\%$) address educational persistence and socio-economic support, while \textit{Access} ($w_1 = 1$, $11.1\%$) and \textit{Completion} ($w_5 = 1$, $11.1\%$) account for system coverage and graduation output. The composite score is computed as:
+\[
+IST = \frac{\sum_{i=1}^{5} w_{i} X_{i}^*}{\sum_{i=1}^{5} w_{i}} = \frac{X_1^* + 2X_2^* + 3X_3^* + 2X_4^* + X_5^*}{9}
+\]
+
+For intuitive interpretation in public policy monitoring, the resulting index is scaled to a percentage $IST_{100} = 100 \times IST$ and mapped to a five-tier performance classification: 
+
+\begin{table}[htbp]
+\centering
+\caption{Classification Tiers for the Student Trajectory Indicator ($IST_{100}$)}
+\label{tab:ist_classification}
+\begin{tabular}{lc}
+\toprule
+\textbf{Range} & \textbf{Classification} \\ 
+\midrule
+$0 \text{--} 20$   & Very Low  \\
+$20 \text{--} 40$  & Low       \\
+$40 \text{--} 60$  & Moderate  \\
+$60 \text{--} 80$  & High      \\
+$80 \text{--} 100$ & Very High \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The \textit{IST} is computed at the municipal level, enabling the construction of a time series capable of tracking the evolution of school trajectories over time within each municipality. This municipal-level disaggregation supports not only cross-territorial comparisons but also the detection of trends, stagnation, or regression in educational trajectories, thereby providing direct input to the monitoring of \textit{PPA} targets at the local scale. Furthermore, the indicator is evaluated against the desirable properties of a well-formed indicator validity, reliability, sensitivity, specificity, measurability, comparability, and interpretability \cite{jannuzzi2005indicadores} ensuring methodological robustness and technical legitimacy for its use within the public planning cycle.
+
+\section{Planning}
+To execute the proposed methodology and evaluate the Student Trajectory Indicator (\textit{IST}) across Brazilian municipalities, the project workflow will follow a structured sequence of operational phases. The process will begin with the extraction of nationwide public data from INEP spanning the 2010--2025 period. These raw datasets will then be ingested into an database engine, such as DuckDB, to establish a computational pipeline for large-scale data processing. Following database integration, specific indicator variables will be mapped to their corresponding structural dimensions, enabling the fine-tuning and empirical validation of the \textit{IST} weighting scheme. Subsequently, a spatio-temporal analysis will be conducted to track the evolution and geographic distribution of municipal-level scores across Brazil over the fifteen-year period. Finally, statistical and econometric modeling will be applied to identify the primary structural and administrative drivers that positively or negatively influence student trajectories.
+
+
+\section{Expected Results}
+Computing the Student Trajectory Indicator (\textit{IST}) across all Brazilian municipalities from 2010 to 2025 will produce a high-resolution dataset detailing local educational performance. By consolidating complex administrative data into a unified five-tier scale, the \textit{IST} directly exposes structural bottleneck, such as retention drops or social protection gaps, that macro-aggregates obscure.
+
+These findings will directly enhance the formulation and monitoring of the Multi-Year Plan (\textit{PPA}). By linking quantitative targets to empirical trajectory trends, public managers can optimize budgetary allocation, establish realistic medium-term goals, and adapt local policy interventions to verified regional demands.
+
+%Bibliography
+\bibliographystyle{unsrturl}
+\bibliography{references}
+
+\end{document}
