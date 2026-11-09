@@ -2,9 +2,6 @@
 test*
 mlruns/
 
-# Logs;
-./logs
-
 # Large data files;
 ./data
 data/
