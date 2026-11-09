@@ -1,6 +1,6 @@
 """
 Script to import Censo Escolar CSV files into DuckDB tables.
-Uses db_make.py as a base for database initialization.
+Uses db_make.py as a base for database initialization with backward-compatible storage.
 """
 ########################################################################################################################
 #                                                                  
@@ -23,20 +23,44 @@ logger = configure_logging(__name__)
 # FUNCTIONS
 #
 ########################################################################################################################
-def create_duckdb_database(path: str = "data/edumetric.db") -> duckdb.DuckDBPyConnection:
+def create_duckdb_database(
+    path: str = "data/edumetric.db",
+    storage_compatibility_version: str = "v1.0.0",
+    recreate: bool = False,
+) -> duckdb.DuckDBPyConnection:
     """
     Ensure DuckDB database exists under the target directory and return an open connection.
-    Based on db_make.py logic.
+    Uses storage_compatibility_version='v1.0.0' to ensure compatibility with GUI tools like DBeaver
+    (storage format version 64, readable by DuckDB v1.0.0+ / DBeaver DuckDB driver).
+
+    Args:
+        path: Database file path.
+        storage_compatibility_version: Storage layout compatibility version (e.g. 'v1.0.0').
+        recreate: If True, delete existing database file before creating anew.
+
+    Returns:
+        duckdb.DuckDBPyConnection: Open connection to the DuckDB database.
     """
-    ensure_duckdb_exists(path)
-    connection = duckdb.connect(path)
-    logger.info("Connected to DuckDB database at %s", path)
+    if recreate and os.path.exists(path):
+        logger.info("Removing existing database file %s to recreate with compatible storage format", path)
+        os.remove(path)
+
+    ensure_duckdb_exists(path, storage_compatibility_version=storage_compatibility_version)
+
+    config = {}
+    if storage_compatibility_version:
+        config["storage_compatibility_version"] = storage_compatibility_version
+
+    connection = duckdb.connect(path, config=config)
+    logger.info("Connected to DuckDB database at %s (storage_compatibility_version=%s)", path, storage_compatibility_version)
     return connection
 
 
 def import_censo_csvs(
     csv_dir: str = "/home/juju/Documents/EduMetric-KDD/data/Censo Escolar/",
     db_path: str = "data/edumetric.db",
+    storage_compatibility_version: str = "v1.0.0",
+    recreate: bool = False,
     connection: Optional[duckdb.DuckDBPyConnection] = None,
 ) -> Dict[str, int]:
     """
@@ -46,6 +70,8 @@ def import_censo_csvs(
     Args:
         csv_dir: Path to directory containing Censo_<year>.csv files.
         db_path: Path to DuckDB database file.
+        storage_compatibility_version: Storage layout compatibility version (defaults to 'v1.0.0').
+        recreate: If True, recreate the database file to ensure compatibility.
         connection: Optional existing DuckDB connection. If None, one is created.
 
     Returns:
@@ -53,7 +79,11 @@ def import_censo_csvs(
     """
     should_close = False
     if connection is None:
-        connection = create_duckdb_database(db_path)
+        connection = create_duckdb_database(
+            path=db_path,
+            storage_compatibility_version=storage_compatibility_version,
+            recreate=recreate,
+        )
         should_close = True
 
     try:
@@ -104,6 +134,10 @@ def import_censo_csvs(
             imported_counts[table_name] = count
             logger.info("Successfully loaded table '%s' with %d rows.", table_name, count)
 
+        # Force checkpoint so all data is written to disk in the compatible format
+        connection.execute("CHECKPOINT;")
+        logger.info("Database checkpoint completed.")
+
         return imported_counts
 
     finally:
@@ -121,8 +155,13 @@ if __name__ == "__main__":
     db_file = "data/edumetric.db"
     censo_directory = "/home/juju/Documents/EduMetric-KDD/data/Censo Escolar/"
 
-    logger.info("Starting Censo Escolar CSV import into %s", db_file)
-    results = import_censo_csvs(csv_dir=censo_directory, db_path=db_file)
+    logger.info("Starting Censo Escolar CSV import into %s (compatible with DBeaver v1.0.0/storage version 64)", db_file)
+    results = import_censo_csvs(
+        csv_dir=censo_directory,
+        db_path=db_file,
+        storage_compatibility_version="v1.0.0",
+        recreate=True,
+    )
 
     print("\n--- Import Summary ---")
     for tbl, row_cnt in results.items():

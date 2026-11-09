@@ -21,15 +21,19 @@ logger = configure_logging(__name__)
 #
 ########################################################################################################################
 class DBConnection:
-    def __init__(self, path: str = "data/edumetric.db"):
+    def __init__(self, path: str = "data/edumetric.db", storage_compatibility_version: str = "v1.0.0"):
         self.path = path
+        self.storage_compatibility_version = storage_compatibility_version
         self.connection = self.connect()
 
     def connect(self):
         """Creates a connection to a DuckDB database file and tests the connection"""
         try:
             # Connect to database and test connection;
-            self.connection = duckdb.connect(self.path)
+            config = {}
+            if self.storage_compatibility_version:
+                config["storage_compatibility_version"] = self.storage_compatibility_version
+            self.connection = duckdb.connect(self.path, config=config)
             test_query = """
                 SELECT table_name
                 FROM information_schema.tables

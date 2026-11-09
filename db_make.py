@@ -18,7 +18,10 @@ logger = configure_logging(__name__)
 # FUNCTION
 #
 ########################################################################################################################
-def ensure_duckdb_exists(path: str = "data/edumetric.db") -> str:
+def ensure_duckdb_exists(
+    path: str = "data/edumetric.db",
+    storage_compatibility_version: str = "v1.0.0",
+) -> str:
     """
     Ensure DuckDB file and a bootstrap metadata table exist.
     """
@@ -26,7 +29,11 @@ def ensure_duckdb_exists(path: str = "data/edumetric.db") -> str:
     if database_directory:
         os.makedirs(database_directory, exist_ok=True)
 
-    connection = duckdb.connect(path)
+    config = {}
+    if storage_compatibility_version:
+        config["storage_compatibility_version"] = storage_compatibility_version
+
+    connection = duckdb.connect(path, config=config)
     try:
         # Internal bootstrap table guarantees first-run DB passes table-existence health checks;
         connection.execute(
@@ -43,7 +50,7 @@ def ensure_duckdb_exists(path: str = "data/edumetric.db") -> str:
             WHERE NOT EXISTS (SELECT 1 FROM __db_bootstrap__)
             """
         )
-        logger.info("DuckDB ready at %s", path)
+        logger.info("DuckDB ready at %s (storage_compatibility_version=%s)", path, storage_compatibility_version)
     finally:
         connection.close()
 
