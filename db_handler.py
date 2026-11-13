@@ -21,9 +21,10 @@ logger = configure_logging(__name__)
 #
 ########################################################################################################################
 class DBConnection:
-    def __init__(self, path: str = "data/edumetric.db", storage_compatibility_version: str = "v1.0.0"):
+    def __init__(self, path: str = "data/edumetric.db", storage_compatibility_version: str = "v1.0.0", read_only: bool = False):
         self.path = path
         self.storage_compatibility_version = storage_compatibility_version
+        self.read_only = read_only
         self.connection = self.connect()
 
     def connect(self):
@@ -33,7 +34,7 @@ class DBConnection:
             config = {}
             if self.storage_compatibility_version:
                 config["storage_compatibility_version"] = self.storage_compatibility_version
-            self.connection = duckdb.connect(self.path, config=config)
+            self.connection = duckdb.connect(self.path, read_only=self.read_only, config=config)
             test_query = """
                 SELECT table_name
                 FROM information_schema.tables
