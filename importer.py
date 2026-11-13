@@ -265,16 +265,76 @@ def _parse_ideb_escolas_xlsx(xlsx_path: str, header_row: int = 10) -> pd.DataFra
 
         logger.info("Parsed %d school records across %d columns.", len(records), len(ordered_columns))
 
-    df = pd.DataFrame(records, columns=ordered_columns)
+    df_wide = pd.DataFrame(records, columns=ordered_columns)
     for col in ordered_columns:
         if col in int_columns:
-            df[col] = pd.to_numeric(df[col], errors="coerce").astype("Int64")
+            df_wide[col] = pd.to_numeric(df_wide[col], errors="coerce").astype("Int64")
         elif col in str_columns:
-            df[col] = df[col].astype("string")
+            df_wide[col] = df_wide[col].astype("string")
         else:
-            df[col] = pd.to_numeric(df[col], errors="coerce").astype("float64")
+            df_wide[col] = pd.to_numeric(df_wide[col], errors="coerce").astype("float64")
 
-    return df
+    # Padroniza nomes de colunas de identificação com o Censo Escolar:
+    # ID_ESCOLA ("Código da Escola") -> CO_ENTIDADE
+    # NO_ESCOLA ("Nome da Escola") -> NO_ENTIDADE
+    # CO_MUNICIPIO ("Código do Município") -> CO_MUNICIPIO
+    df_wide = df_wide.rename(
+        columns={
+            "ID_ESCOLA": "CO_ENTIDADE",
+            "NO_ESCOLA": "NO_ENTIDADE",
+        }
+    )
+
+    # Converte do formato wide (colunas por ano) para o formato longitudinal padrão (uma linha por escola e NU_ANO_CENSO),
+    # priorizando a Nota Média Padronizada (VL_NOTA_MEDIA) e mantendo as demais métricas do SAEB/IDEB por ano.
+    anos_saeb = sorted(
+        {
+            int(m.group(1))
+            for col in df_wide.columns
+            for m in [re.search(r"_(20\d{2})(?:_|$)", col)]
+            if m
+        }
+    )
+
+    id_cols = ["SG_UF", "CO_MUNICIPIO", "NO_MUNICIPIO", "CO_ENTIDADE", "NO_ENTIDADE", "REDE"]
+    long_frames: List[pd.DataFrame] = []
+
+    for ano in anos_saeb:
+        df_ano = df_wide[id_cols].copy()
+        df_ano.insert(0, "NU_ANO_CENSO", pd.Series(ano, index=df_wide.index, dtype="Int64"))
+
+        # Métrica principal: Nota Média Padronizada (N)
+        col_media = f"VL_NOTA_MEDIA_{ano}"
+        df_ano["VL_NOTA_MEDIA"] = df_wide[col_media] if col_media in df_wide.columns else float("nan")
+
+        # Métricas complementares do SAEB / IDEB no ano
+        metric_mapping = {
+            "VL_NOTA_MATEMATICA": f"VL_NOTA_MATEMATICA_{ano}",
+            "VL_NOTA_PORTUGUES": f"VL_NOTA_PORTUGUES_{ano}",
+            "VL_OBSERVADO": f"VL_OBSERVADO_{ano}",
+            "VL_INDICADOR_REND": f"VL_INDICADOR_REND_{ano}",
+            "VL_PROJECAO": f"VL_PROJECAO_{ano}",
+            "VL_APROVACAO_SI_4": f"VL_APROVACAO_{ano}_SI_4",
+            "VL_APROVACAO_1": f"VL_APROVACAO_{ano}_1",
+            "VL_APROVACAO_2": f"VL_APROVACAO_{ano}_2",
+            "VL_APROVACAO_3": f"VL_APROVACAO_{ano}_3",
+            "VL_APROVACAO_4": f"VL_APROVACAO_{ano}_4",
+        }
+        for target_col, src_col in metric_mapping.items():
+            df_ano[target_col] = df_wide[src_col] if src_col in df_wide.columns else float("nan")
+
+        long_frames.append(df_ano)
+
+    df_long = pd.concat(long_frames, ignore_index=True)
+    df_long = df_long.sort_values(["CO_ENTIDADE", "NU_ANO_CENSO"]).reset_index(drop=True)
+    logger.info(
+        "Transformed SAEB table into longitudinal format: %d rows (%d schools x %d years) and %d columns.",
+        len(df_long),
+        len(df_wide),
+        len(anos_saeb),
+        len(df_long.columns),
+    )
+    return df_long
 
 
 def import_saeb_xlsx(
