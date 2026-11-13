@@ -1,0 +1,167 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "id": "AC",
+      "properties": {"sigla": "AC", "name": "Acre", "regiao": "Norte", "codigo_ibge": 12},
+      "geometry": {"type": "Polygon", "coordinates": [[[-73.8, -7.1], [-70.0, -8.5], [-66.6, -9.8], [-69.5, -11.1], [-73.8, -7.1]]]}
+    },
+    {
+      "type": "Feature",
+      "id": "AL",
+      "properties": {"sigla": "AL", "name": "Alagoas", "regiao": "Nordeste", "codigo_ibge": 27},
+      "geometry": {"type": "Polygon", "coordinates": [[[-38.2, -9.0], [-35.1, -8.8], [-35.2, -10.5], [-37.5, -10.2], [-38.2, -9.0]]]}
+    },
+    {
+      "type": "Feature",
+      "id": "AP",
+      "properties": {"sigla": "AP", "name": "Amapá", "regiao": "Norte", "codigo_ibge": 16},
+      "geometry": {"type": "Polygon", "coordinates": [[[-54.8, 2.5], [-50.0, 4.4], [-49.8, 0.0], [-53.0, -1.2], [-54.8, 2.5]]]}
+    },
+    {
+      "type": "Feature",
+      "id": "AM",
+      "properties": {"sigla": "AM", "name": "Amazonas", "regiao": "Norte", "codigo_ibge": 13},
+      "geometry": {"type": "Polygon", "coordinates": [[[-73.8, 2.2], [-66.8, 2.2], [-56.1, -2.5], [-60.0, -9.8], [-73.8, -7.1], [-73.8, 2.2]]]}
+    },
+    {
+      "type": "Feature",
+      "id": "BA",
+      "properties": {"sigla": "BA", "name": "Bahia", "regiao": "Nordeste", "codigo_ibge": 29},
+      "geometry": {"type": "Polygon", "coordinates": [[[-46.6, -10.0], [-40.0, -9.3], [-37.3, -11.5], [-38.9, -18.3], [-41.5, -15.5], [-46.6, -14.0], [-46.6, -10.0]]]}
+    },
+    {
+      "type": "Feature",
+      "id": "CE",
+      "properties": {"sigla": "CE", "name": "Ceará", "regiao": "Nordeste", "codigo_ibge": 23},
+      "geometry": {"type": "Polygon", "coordinates": [[[-41.4, -2.8], [-37.2, -4.8], [-38.4, -7.8], [-41.4, -6.0], [-41.4, -2.8]]]}
+    },
+    {
+      "type": "Feature",
+      "id": "DF",
+      "properties": {"sigla": "DF", "name": "Distrito Federal", "regiao": "Centro-Oeste", "codigo_ibge": 53},
+      "geometry": {"type": "Polygon", "coordinates": [[[-48.3, -15.5], [-47.3, -15.5], [-47.3, -16.0], [-48.3, -16.0], [-48.3, -15.5]]]}
+    },
+    {
+      "type": "Feature",
+      "id": "ES",
+      "properties": {"sigla": "ES", "name": "Espírito Santo", "regiao": "Sudeste", "codigo_ibge": 32},
+      "geometry": {"type": "Polygon", "coordinates": [[[-41.9, -17.9], [-39.7, -18.3], [-40.9, -21.3], [-41.9, -20.5], [-41.9, -17.9]]]}
+    },
+    {
+      "type": "Feature",
+      "id": "GO",
+      "properties": {"sigla": "GO", "name": "Goiás", "regiao": "Centro-Oeste", "codigo_ibge": 52},
+      "geometry": {"type": "Polygon", "coordinates": [[[-53.2, -13.0], [-46.0, -13.0], [-46.0, -18.0], [-53.2, -18.5], [-53.2, -13.0]]]}
+    },
+    {
+      "type": "Feature",
+      "id": "MA",
+      "properties": {"sigla": "MA", "name": "Maranhão", "regiao": "Nordeste", "codigo_ibge": 21},
+      "geometry": {"type": "Polygon", "coordinates": [[[-48.8, -2.0], [-41.8, -2.8], [-44.0, -10.2], [-48.0, -7.0], [-48.8, -2.0]]]}
+    },
+    {
+      "type": "Feature",
+      "id": "MT",
+      "properties": {"sigla": "MT", "name": "Mato Grosso", "regiao": "Centro-Oeste", "codigo_ibge": 51},
+      "geometry": {"type": "Polygon", "coordinates": [[[-61.6, -7.3], [-50.2, -10.0], [-52.0, -17.9], [-58.0, -17.5], [-61.6, -12.0], [-61.6, -7.3]]]}
+    },
+    {
+      "type": "Feature",
+      "id": "MS",
+      "properties": {"sigla": "MS", "name": "Mato Grosso do Sul", "regiao": "Centro-Oeste", "codigo_ibge": 50},
+      "geometry": {"type": "Polygon", "coordinates": [[[-58.0, -17.5], [-51.0, -19.0], [-53.0, -24.0], [-57.5, -22.5], [-58.0, -17.5]]]}
+    },
+    {
+      "type": "Feature",
+      "id": "MG",
+      "properties": {"sigla": "MG", "name": "Minas Gerais", "regiao": "Sudeste", "codigo_ibge": 31},
+      "geometry": {"type": "Polygon", "coordinates": [[[-51.0, -19.0], [-44.0, -14.2], [-39.9, -16.0], [-41.0, -22.9], [-46.5, -22.5], [-51.0, -19.0]]]}
+    },
+    {
+      "type": "Feature",
+      "id": "PA",
+      "properties": {"sigla": "PA", "name": "Pará", "regiao": "Norte", "codigo_ibge": 15},
+      "geometry": {"type": "Polygon", "coordinates": [[[-58.9, 2.5], [-46.0, -0.8], [-46.0, -9.8], [-54.0, -9.8], [-58.9, -3.0], [-58.9, 2.5]]]}
+    },
+    {
+      "type": "Feature",
+      "id": "PB",
+      "properties": {"sigla": "PB", "name": "Paraíba", "regiao": "Nordeste", "codigo_ibge": 25},
+      "geometry": {"type": "Polygon", "coordinates": [[[-38.8, -6.0], [-34.8, -6.5], [-34.8, -7.6], [-38.8, -8.3], [-38.8, -6.0]]]}
+    },
+    {
+      "type": "Feature",
+      "id": "PR",
+      "properties": {"sigla": "PR", "name": "Paraná", "regiao": "Sul", "codigo_ibge": 41},
+      "geometry": {"type": "Polygon", "coordinates": [[[-54.6, -22.5], [-48.0, -23.0], [-48.3, -26.0], [-54.0, -26.2], [-54.6, -22.5]]]}
+    },
+    {
+      "type": "Feature",
+      "id": "PE",
+      "properties": {"sigla": "PE", "name": "Pernambuco", "regiao": "Nordeste", "codigo_ibge": 26},
+      "geometry": {"type": "Polygon", "coordinates": [[[-41.3, -8.0], [-34.8, -7.6], [-35.0, -9.0], [-40.5, -9.4], [-41.3, -8.0]]]}
+    },
+    {
+      "type": "Feature",
+      "id": "PI",
+      "properties": {"sigla": "PI", "name": "Piauí", "regiao": "Nordeste", "codigo_ibge": 22},
+      "geometry": {"type": "Polygon", "coordinates": [[[-45.0, -2.8], [-41.5, -3.0], [-40.5, -10.0], [-46.0, -10.0], [-45.0, -2.8]]]}
+    },
+    {
+      "type": "Feature",
+      "id": "RJ",
+      "properties": {"sigla": "RJ", "name": "Rio de Janeiro", "regiao": "Sudeste", "codigo_ibge": 33},
+      "geometry": {"type": "Polygon", "coordinates": [[[-44.9, -22.0], [-40.9, -21.3], [-41.9, -23.0], [-44.9, -23.3], [-44.9, -22.0]]]}
+    },
+    {
+      "type": "Feature",
+      "id": "RN",
+      "properties": {"sigla": "RN", "name": "Rio Grande do Norte", "regiao": "Nordeste", "codigo_ibge": 24},
+      "geometry": {"type": "Polygon", "coordinates": [[[-38.6, -4.8], [-35.0, -5.0], [-35.0, -6.5], [-38.6, -6.5], [-38.6, -4.8]]]}
+    },
+    {
+      "type": "Feature",
+      "id": "RS",
+      "properties": {"sigla": "RS", "name": "Rio Grande do Sul", "regiao": "Sul", "codigo_ibge": 43},
+      "geometry": {"type": "Polygon", "coordinates": [[[-57.6, -27.0], [-49.7, -27.5], [-50.5, -32.5], [-53.5, -33.8], [-57.6, -30.2], [-57.6, -27.0]]]}
+    },
+    {
+      "type": "Feature",
+      "id": "RO",
+      "properties": {"sigla": "RO", "name": "Rondônia", "regiao": "Norte", "codigo_ibge": 11},
+      "geometry": {"type": "Polygon", "coordinates": [[[-66.6, -7.9], [-60.0, -9.8], [-60.5, -13.7], [-65.3, -12.5], [-66.6, -7.9]]]}
+    },
+    {
+      "type": "Feature",
+      "id": "RR",
+      "properties": {"sigla": "RR", "name": "Roraima", "regiao": "Norte", "codigo_ibge": 14},
+      "geometry": {"type": "Polygon", "coordinates": [[[-64.8, 5.3], [-59.8, 4.5], [-60.0, 0.0], [-62.5, 0.0], [-64.8, 5.3]]]}
+    },
+    {
+      "type": "Feature",
+      "id": "SC",
+      "properties": {"sigla": "SC", "name": "Santa Catarina", "regiao": "Sul", "codigo_ibge": 42},
+      "geometry": {"type": "Polygon", "coordinates": [[[-53.8, -26.0], [-48.3, -26.0], [-48.6, -29.3], [-53.8, -27.5], [-53.8, -26.0]]]}
+    },
+    {
+      "type": "Feature",
+      "id": "SP",
+      "properties": {"sigla": "SP", "name": "São Paulo", "regiao": "Sudeste", "codigo_ibge": 35},
+      "geometry": {"type": "Polygon", "coordinates": [[[-53.1, -19.8], [-44.2, -22.5], [-44.8, -23.4], [-48.0, -25.3], [-53.1, -22.5], [-53.1, -19.8]]]}
+    },
+    {
+      "type": "Feature",
+      "id": "SE",
+      "properties": {"sigla": "SE", "name": "Sergipe", "regiao": "Nordeste", "codigo_ibge": 28},
+      "geometry": {"type": "Polygon", "coordinates": [[[-38.2, -9.5], [-36.4, -10.5], [-37.4, -11.5], [-38.2, -11.0], [-38.2, -9.5]]]}
+    },
+    {
+      "type": "Feature",
+      "id": "TO",
+      "properties": {"sigla": "TO", "name": "Tocantins", "regiao": "Norte", "codigo_ibge": 17},
+      "geometry": {"type": "Polygon", "coordinates": [[[-50.7, -5.2], [-46.0, -6.0], [-46.0, -13.4], [-50.7, -13.4], [-50.7, -5.2]]]}
+    }
+  ]
+}
