@@ -7,12 +7,21 @@ containing only the common columns across all years, ordered naturally as in cen
 # LIBRARIES
 #
 ########################################################################################################################
+import argparse
 import os
-import duckdb
-from typing import List, Dict, Set
+import sys
+from pathlib import Path
+from typing import Dict, List, Set
 
-from util import configure_logging
-from verify_columns import get_censo_table_columns
+import duckdb
+
+# Ensure src/ is importable when executed directly as a script
+_SRC_DIR = str(Path(__file__).resolve().parent.parent)
+if _SRC_DIR not in sys.path:
+    sys.path.insert(0, _SRC_DIR)
+
+from etl.verify_columns import get_censo_table_columns
+from util.util import configure_logging
 
 logger = configure_logging(__name__, log_file="logs/aggregation.log")
 
@@ -148,9 +157,37 @@ def aggregate_censo_tables(
 # MAIN EXECUTION
 #
 ########################################################################################################################
+def _parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        description="Aggregate censo_<year> DuckDB tables into a single consolidated table."
+    )
+    parser.add_argument(
+        "--db-path",
+        default="data/edumetric.db",
+        help="Path to DuckDB database file (default: data/edumetric.db).",
+    )
+    parser.add_argument(
+        "--target-table",
+        default="censo_consolidado",
+        help="Target consolidated table name (default: censo_consolidado).",
+    )
+    parser.add_argument(
+        "--storage-version",
+        default="v1.0.0",
+        help="DuckDB storage compatibility version (default: v1.0.0).",
+    )
+    return parser.parse_args()
+
+
 if __name__ == "__main__":
-    db_file = "data/edumetric.db"
-    table_name = "censo_consolidado"
-    print(f"Aggregating censo_<year> tables into '{table_name}' in {db_file}...")
-    metrics = aggregate_censo_tables(db_path=db_file, target_table=table_name)
-    print(f"Successfully created '{table_name}': {metrics['total_rows']:,} rows, {metrics['column_count']} columns across {metrics['years']} years.")
+    args = _parse_args()
+    print(f"Aggregating censo_<year> tables into '{args.target_table}' in {args.db_path}...")
+    metrics = aggregate_censo_tables(
+        db_path=args.db_path,
+        target_table=args.target_table,
+        storage_compatibility_version=args.storage_version,
+    )
+    print(
+        f"Successfully created '{args.target_table}': {metrics['total_rows']:,} rows, "
+        f"{metrics['column_count']} columns across {metrics['years']} years."
+    )

@@ -1,0 +1,118 @@
+"""
+Main entrypoint for EduMetric-KDD pipelines.
+Currently invokes the ETL data pipeline (src/pipelines/pipeline_data.py).
+"""
+########################################################################################################################
+#
+# LIBRARIES
+#
+########################################################################################################################
+import argparse
+import sys
+from pathlib import Path
+
+# Ensure src/ is importable regardless of working directory
+_SRC_DIR = str(Path(__file__).resolve().parent)
+if _SRC_DIR not in sys.path:
+    sys.path.insert(0, _SRC_DIR)
+
+from pipelines.pipeline_data import run_data_pipeline
+
+########################################################################################################################
+#
+# CLI / MAIN EXECUTION
+#
+########################################################################################################################
+def _parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        description="EduMetric-KDD main CLI entrypoint (ETL data pipeline)."
+    )
+    parser.add_argument(
+        "--db-path",
+        default="data/edumetric.db",
+        help="Path to the DuckDB database file (default: data/edumetric.db).",
+    )
+    parser.add_argument(
+        "--censo-dir",
+        default="data/Censo Escolar/",
+        help="Directory containing raw Censo_<year>.csv files.",
+    )
+    parser.add_argument(
+        "--saeb-file",
+        default="data/IDEB/divulgacao_anos_finais_escolas_2025/divulgacao_anos_finais_escolas_2025.xlsx",
+        help="Path to the raw SAEB/IDEB school-level .xlsx file.",
+    )
+    parser.add_argument(
+        "--import-raw",
+        action="store_true",
+        help="Run raw Censo CSV & SAEB XLSX import and Censo aggregation before preprocessing.",
+    )
+    parser.add_argument(
+        "--recreate-db",
+        action="store_true",
+        help="Recreate the DuckDB database from scratch before running ETL.",
+    )
+    parser.add_argument(
+        "--verify-columns",
+        action="store_true",
+        help="Run column verification across censo_<year> tables when building the database.",
+    )
+    parser.add_argument(
+        "--save-to-db",
+        action="store_true",
+        help="Persist the processed modeling DataFrame back into DuckDB.",
+    )
+    parser.add_argument(
+        "--output-table",
+        default="df_modeling",
+        help="Target DuckDB table name when --save-to-db is set (default: df_modeling).",
+    )
+    parser.add_argument(
+        "--experiment-name",
+        default="edumetric",
+        help="MLflow experiment name (default: edumetric).",
+    )
+    parser.add_argument(
+        "--mlflow-tracking-uri",
+        default=None,
+        help="MLflow tracking server URI (default: MLFLOW_TRACKING_URI env var or local SQLite).",
+    )
+    parser.add_argument(
+        "--no-mlflow",
+        action="store_true",
+        help="Disable MLflow tracking for this run.",
+    )
+    return parser.parse_args()
+
+
+def main() -> None:
+    args = _parse_args()
+
+    df_model = run_data_pipeline(
+        db_path=args.db_path,
+        censo_dir=args.censo_dir,
+        saeb_file=args.saeb_file,
+        run_raw_import=args.import_raw,
+        recreate_db=args.recreate_db,
+        verify_columns=args.verify_columns,
+        save_to_db=args.save_to_db,
+        output_table=args.output_table,
+        track_mlflow=not args.no_mlflow,
+        experiment_name=args.experiment_name,
+        mlflow_tracking_uri=args.mlflow_tracking_uri,
+    )
+
+    print("\n--- EduMetric-KDD ETL Pipeline Summary ---")
+    print(f"Rows: {df_model.shape[0]:,}")
+    print(f"Columns: {df_model.shape[1]}")
+    print(f"Unique schools (CO_ENTIDADE): {df_model['CO_ENTIDADE'].nunique():,}")
+    print(f"Census years (NU_ANO_CENSO): {sorted(df_model['NU_ANO_CENSO'].dropna().unique().tolist())}")
+    if "VL_NOTA_MEDIA" in df_model.columns:
+        non_null_saeb = int(df_model["VL_NOTA_MEDIA"].notna().sum())
+        print(f"Non-null VL_NOTA_MEDIA rows: {non_null_saeb:,}")
+    if args.save_to_db:
+        print(f"Saved output table: '{args.output_table}' in {args.db_path}")
+
+
+if __name__ == "__main__":
+    main()

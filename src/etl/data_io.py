@@ -1,67 +1,44 @@
 """
-Script to import Censo Escolar CSV files and SAEB/IDEB Schools XLSX files into DuckDB tables.
-Uses db_make.py as a base for database initialization with backward-compatible storage.
+Data I/O module for raw ingestion (Censo Escolar CSVs and SAEB/IDEB XLSX)
+and DuckDB read/write operations for ETL pipelines.
+Database creation and initialization logic lives in etl.db_make.
 """
 ########################################################################################################################
-#                                                                  
+#
 # LIBRARIES
 #
 ########################################################################################################################
+import argparse
+import glob
 import os
 import re
-import glob
 import sys
-import zipfile
 import xml.etree.ElementTree as ET
+import zipfile
+from pathlib import Path
+from typing import Dict, List, Optional, Sequence, Union
+
 import duckdb
 import pandas as pd
-from typing import Dict, List, Optional
 
-from util import configure_logging
-from db_make import ensure_duckdb_exists
+# Ensure src/ is importable when executed directly as a script
+_SRC_DIR = str(Path(__file__).resolve().parent.parent)
+if _SRC_DIR not in sys.path:
+    sys.path.insert(0, _SRC_DIR)
+
+from etl.db_make import create_duckdb_database
+from util.db_handler import DBConnection
+from util.util import configure_logging
 
 logger = configure_logging(__name__)
 
 ########################################################################################################################
-#                                                                  
-# FUNCTIONS
+#
+# RAW INGESTION FUNCTIONS
 #
 ########################################################################################################################
-def create_duckdb_database(
-    path: str = "data/edumetric.db",
-    storage_compatibility_version: str = "v1.0.0",
-    recreate: bool = False,
-) -> duckdb.DuckDBPyConnection:
-    """
-    Ensure DuckDB database exists under the target directory and return an open connection.
-    Uses storage_compatibility_version='v1.0.0' to ensure compatibility with GUI tools like DBeaver
-    (storage format version 64, readable by DuckDB v1.0.0+ / DBeaver DuckDB driver).
-
-    Args:
-        path: Database file path.
-        storage_compatibility_version: Storage layout compatibility version (e.g. 'v1.0.0').
-        recreate: If True, delete existing database file before creating anew.
-
-    Returns:
-        duckdb.DuckDBPyConnection: Open connection to the DuckDB database.
-    """
-    if recreate and os.path.exists(path):
-        logger.info("Removing existing database file %s to recreate with compatible storage format", path)
-        os.remove(path)
-
-    ensure_duckdb_exists(path, storage_compatibility_version=storage_compatibility_version)
-
-    config = {}
-    if storage_compatibility_version:
-        config["storage_compatibility_version"] = storage_compatibility_version
-
-    connection = duckdb.connect(path, config=config)
-    logger.info("Connected to DuckDB database at %s (storage_compatibility_version=%s)", path, storage_compatibility_version)
-    return connection
-
-
 def import_censo_csvs(
-    csv_dir: str = "/home/juju/Documents/EduMetric-KDD/data/Censo Escolar/",
+    csv_dir: str = "data/Censo Escolar/",
     db_path: str = "data/edumetric.db",
     storage_compatibility_version: str = "v1.0.0",
     recreate: bool = False,
@@ -118,11 +95,11 @@ def import_censo_csvs(
             table_name = f"censo_{year}"
             logger.info("Importing %s into table '%s'...", file_path, table_name)
 
-            # Load CSV directly into DuckDB table using read_csv
+            escaped_path = file_path.replace("'", "''")
             query = f"""
                 CREATE OR REPLACE TABLE {table_name} AS
                 SELECT * FROM read_csv(
-                    '{file_path}',
+                    '{escaped_path}',
                     delim=';',
                     header=True,
                     encoding='latin-1',
@@ -132,13 +109,11 @@ def import_censo_csvs(
             """
             connection.execute(query)
 
-            # Get imported row count
             count_res = connection.execute(f"SELECT COUNT(*) FROM {table_name}").fetchone()
             count = count_res[0] if count_res else 0
             imported_counts[table_name] = count
             logger.info("Successfully loaded table '%s' with %d rows.", table_name, count)
 
-        # Force checkpoint so all data is written to disk in the compatible format
         connection.execute("CHECKPOINT;")
         logger.info("Database checkpoint completed.")
 
@@ -150,10 +125,13 @@ def import_censo_csvs(
             logger.info("DuckDB connection closed.")
 
 
-def _parse_ideb_escolas_xlsx(xlsx_path: str, header_row: int = 10) -> pd.DataFrame:
+def _parse_ideb_escolas_xlsx(
+    xlsx_path: str,
+    header_row: int = 10,
+) -> pd.DataFrame:
     """
     Parse the INEP IDEB/SAEB school-level .xlsx file
-    (e.g. divulgacao_anos_finais_escolas_2025.xlsx) into a Pandas DataFrame.
+    (e.g. divulgacao_anos_finais_escolas_2025.xlsx) into a longitudinal Pandas DataFrame.
     Uses standard library zipfile + xml.etree.ElementTree.iterparse for fast, low-memory streaming.
 
     Args:
@@ -161,7 +139,7 @@ def _parse_ideb_escolas_xlsx(xlsx_path: str, header_row: int = 10) -> pd.DataFra
         header_row: 1-based row index containing machine-readable column names (default 10: SG_UF, CO_MUNICIPIO, ...).
 
     Returns:
-        pd.DataFrame with typed columns ready for DuckDB ingestion.
+        pd.DataFrame in longitudinal format (CO_ENTIDADE, CO_MUNICIPIO, NU_ANO_CENSO, VL_NOTA_MEDIA, ...).
     """
     ns_main = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
     ns = {"main": ns_main}
@@ -274,10 +252,9 @@ def _parse_ideb_escolas_xlsx(xlsx_path: str, header_row: int = 10) -> pd.DataFra
         else:
             df_wide[col] = pd.to_numeric(df_wide[col], errors="coerce").astype("float64")
 
-    # Padroniza nomes de colunas de identificação com o Censo Escolar:
+    # Standardize identification columns to match Censo Escolar:
     # ID_ESCOLA ("Código da Escola") -> CO_ENTIDADE
     # NO_ESCOLA ("Nome da Escola") -> NO_ENTIDADE
-    # CO_MUNICIPIO ("Código do Município") -> CO_MUNICIPIO
     df_wide = df_wide.rename(
         columns={
             "ID_ESCOLA": "CO_ENTIDADE",
@@ -285,8 +262,8 @@ def _parse_ideb_escolas_xlsx(xlsx_path: str, header_row: int = 10) -> pd.DataFra
         }
     )
 
-    # Converte do formato wide (colunas por ano) para o formato longitudinal padrão (uma linha por escola e NU_ANO_CENSO),
-    # priorizando a Nota Média Padronizada (VL_NOTA_MEDIA) e mantendo as demais métricas do SAEB/IDEB por ano.
+    # Convert from wide (year-suffixed columns) into standard longitudinal format (school x NU_ANO_CENSO),
+    # prioritizing Nota Média Padronizada (VL_NOTA_MEDIA) alongside complementary annual SAEB/IDEB metrics.
     anos_saeb = sorted(
         {
             int(m.group(1))
@@ -303,11 +280,11 @@ def _parse_ideb_escolas_xlsx(xlsx_path: str, header_row: int = 10) -> pd.DataFra
         df_ano = df_wide[id_cols].copy()
         df_ano.insert(0, "NU_ANO_CENSO", pd.Series(ano, index=df_wide.index, dtype="Int64"))
 
-        # Métrica principal: Nota Média Padronizada (N)
+        # Main metric: Nota Média Padronizada (N)
         col_media = f"VL_NOTA_MEDIA_{ano}"
         df_ano["VL_NOTA_MEDIA"] = df_wide[col_media] if col_media in df_wide.columns else float("nan")
 
-        # Métricas complementares do SAEB / IDEB no ano
+        # Complementary SAEB / IDEB metrics for the year
         metric_mapping = {
             "VL_NOTA_MATEMATICA": f"VL_NOTA_MATEMATICA_{ano}",
             "VL_NOTA_PORTUGUES": f"VL_NOTA_PORTUGUES_{ano}",
@@ -338,7 +315,7 @@ def _parse_ideb_escolas_xlsx(xlsx_path: str, header_row: int = 10) -> pd.DataFra
 
 
 def import_saeb_xlsx(
-    xlsx_path: str = "/home/juju/Documents/EduMetric-KDD/data/IDEB/divulgacao_anos_finais_escolas_2025/divulgacao_anos_finais_escolas_2025.xlsx",
+    xlsx_path: str = "data/IDEB/divulgacao_anos_finais_escolas_2025/divulgacao_anos_finais_escolas_2025.xlsx",
     table_name: str = "saeb",
     db_path: str = "data/edumetric.db",
     storage_compatibility_version: str = "v1.0.0",
@@ -398,38 +375,199 @@ def import_saeb_xlsx(
 
 
 ########################################################################################################################
-#                                                                  
+#
+# PIPELINE READ / WRITE I/O HELPERS
+#
+########################################################################################################################
+def _format_select_columns(columns: Optional[Sequence[str]]) -> str:
+    if not columns:
+        return "*"
+    quoted = [f'"{col.replace(chr(34), chr(34) * 2)}"' for col in columns]
+    return ", ".join(quoted)
+
+
+def load_censo_consolidado(
+    db_handler: DBConnection,
+    years: Sequence[Union[str, int]] = ("2019", "2022", "2023", "2025"),
+    columns: Optional[Sequence[str]] = None,
+    table_name: str = "censo_consolidado",
+) -> pd.DataFrame:
+    """
+    Query consolidated Censo Escolar data for the given census years from DuckDB.
+
+    Args:
+        db_handler: Active DBConnection instance.
+        years: Census years to select (default: ('2019', '2022', '2023', '2025')).
+        columns: Optional subset of columns to retrieve. Defaults to all columns (*).
+        table_name: Source table name (default: 'censo_consolidado').
+
+    Returns:
+        pd.DataFrame with the queried Censo Escolar records.
+    """
+    select_clause = _format_select_columns(columns)
+    escaped_table = table_name.replace('"', '""')
+
+    if years:
+        year_literals = ", ".join(f"'{str(y).strip()}'" for y in years)
+        sql_query = (
+            f'SELECT {select_clause}\n'
+            f'FROM "{escaped_table}"\n'
+            f'WHERE NU_ANO_CENSO IN ({year_literals})'
+        )
+    else:
+        sql_query = f'SELECT {select_clause}\nFROM "{escaped_table}"'
+
+    logger.info("Loading '%s' from DuckDB for years=%s...", table_name, list(years))
+    result = db_handler.run(query=sql_query)
+    if "result" not in result:
+        raise RuntimeError(f"Failed to query table '{table_name}' from DuckDB.")
+
+    df = pd.DataFrame(result["result"])
+    logger.info("Loaded %d rows and %d columns from '%s'.", df.shape[0], df.shape[1], table_name)
+    return df
+
+
+def load_saeb(
+    db_handler: DBConnection,
+    columns: Optional[Sequence[str]] = None,
+    table_name: str = "saeb",
+) -> pd.DataFrame:
+    """
+    Query longitudinal SAEB/IDEB school records from DuckDB.
+
+    Args:
+        db_handler: Active DBConnection instance.
+        columns: Optional subset of columns to retrieve. Defaults to all columns (*).
+        table_name: Source table name (default: 'saeb').
+
+    Returns:
+        pd.DataFrame with SAEB records.
+    """
+    select_clause = _format_select_columns(columns)
+    escaped_table = table_name.replace('"', '""')
+    sql_query = f'SELECT {select_clause}\nFROM "{escaped_table}"'
+
+    logger.info("Loading '%s' from DuckDB...", table_name)
+    result = db_handler.run(query=sql_query)
+    if "result" not in result:
+        raise RuntimeError(f"Failed to query table '{table_name}' from DuckDB.")
+
+    df = pd.DataFrame(result["result"])
+    logger.info("Loaded %d rows and %d columns from '%s'.", df.shape[0], df.shape[1], table_name)
+    return df
+
+
+def save_dataframe_to_db(
+    db_handler: DBConnection,
+    df: pd.DataFrame,
+    table_name: str = "df_modeling",
+    inplace: bool = True,
+) -> None:
+    """
+    Persist a processed Pandas DataFrame into a DuckDB table.
+
+    Args:
+        db_handler: Active writable DBConnection instance.
+        df: DataFrame to persist.
+        table_name: Target DuckDB table name.
+        inplace: Whether to replace an existing table (True) or append (False).
+    """
+    logger.info("Writing DataFrame (%d rows x %d cols) to table '%s'...", df.shape[0], df.shape[1], table_name)
+    db_handler.write(df=df, table_name=table_name, inplace=inplace)
+
+
+########################################################################################################################
+#
 # MAIN EXECUTION
 #
 ########################################################################################################################
-if __name__ == "__main__":
-    db_file = "data/edumetric.db"
-    censo_directory = "/home/juju/Documents/EduMetric-KDD/data/Censo Escolar/"
-    saeb_file = "/home/juju/Documents/EduMetric-KDD/data/IDEB/divulgacao_anos_finais_escolas_2025/divulgacao_anos_finais_escolas_2025.xlsx"
+def _parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        description="Import raw Censo Escolar CSVs and SAEB/IDEB XLSX files into DuckDB."
+    )
+    parser.add_argument(
+        "--db-path",
+        default="data/edumetric.db",
+        help="Path to DuckDB database file (default: data/edumetric.db).",
+    )
+    parser.add_argument(
+        "--censo-dir",
+        default="data/Censo Escolar/",
+        help="Directory containing Censo_<year>.csv files.",
+    )
+    parser.add_argument(
+        "--saeb-file",
+        default="data/IDEB/divulgacao_anos_finais_escolas_2025/divulgacao_anos_finais_escolas_2025.xlsx",
+        help="Path to the SAEB/IDEB school-level .xlsx file.",
+    )
+    parser.add_argument(
+        "--saeb-only",
+        action="store_true",
+        help="Import only the SAEB/IDEB XLSX file into the 'saeb' table.",
+    )
+    parser.add_argument(
+        "--censo-only",
+        action="store_true",
+        help="Import only the Censo Escolar CSV files.",
+    )
+    parser.add_argument(
+        "--recreate",
+        action="store_true",
+        help="Recreate the DuckDB database file from scratch before importing.",
+    )
+    parser.add_argument(
+        "--storage-version",
+        default="v1.0.0",
+        help="DuckDB storage compatibility version (default: v1.0.0).",
+    )
+    return parser.parse_args()
 
-    if "--saeb-only" in sys.argv:
-        logger.info("Running SAEB/IDEB schools XLSX import into %s", db_file)
+
+if __name__ == "__main__":
+    args = _parse_args()
+
+    if args.saeb_only and args.censo_only:
+        raise ValueError("Cannot specify both --saeb-only and --censo-only.")
+
+    if args.saeb_only:
+        logger.info("Running SAEB/IDEB schools XLSX import into %s", args.db_path)
         saeb_count = import_saeb_xlsx(
-            xlsx_path=saeb_file,
+            xlsx_path=args.saeb_file,
             table_name="saeb",
-            db_path=db_file,
-            storage_compatibility_version="v1.0.0",
+            db_path=args.db_path,
+            storage_compatibility_version=args.storage_version,
         )
         print("\n--- SAEB/IDEB Schools Import Summary ---")
         print(f"Table 'saeb': {saeb_count:,} rows")
-    else:
-        logger.info("Starting full import into %s (compatible with DBeaver v1.0.0/storage version 64)", db_file)
+    elif args.censo_only:
+        logger.info("Running Censo Escolar CSV import into %s", args.db_path)
         results = import_censo_csvs(
-            csv_dir=censo_directory,
-            db_path=db_file,
-            storage_compatibility_version="v1.0.0",
-            recreate=True,
+            csv_dir=args.censo_dir,
+            db_path=args.db_path,
+            storage_compatibility_version=args.storage_version,
+            recreate=args.recreate,
+        )
+        print("\n--- Censo Import Summary ---")
+        for tbl, row_cnt in results.items():
+            print(f"Table '{tbl}': {row_cnt:,} rows")
+        print(f"Total tables imported: {len(results)}")
+    else:
+        logger.info(
+            "Starting full import into %s (storage_compatibility_version=%s)",
+            args.db_path,
+            args.storage_version,
+        )
+        results = import_censo_csvs(
+            csv_dir=args.censo_dir,
+            db_path=args.db_path,
+            storage_compatibility_version=args.storage_version,
+            recreate=args.recreate,
         )
         saeb_count = import_saeb_xlsx(
-            xlsx_path=saeb_file,
+            xlsx_path=args.saeb_file,
             table_name="saeb",
-            db_path=db_file,
-            storage_compatibility_version="v1.0.0",
+            db_path=args.db_path,
+            storage_compatibility_version=args.storage_version,
         )
         results["saeb"] = saeb_count
 

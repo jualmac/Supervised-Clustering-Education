@@ -7,14 +7,24 @@ If differences exist, writes detailed column comparison to a log file.
 # LIBRARIES
 #
 ########################################################################################################################
+import argparse
 import os
 import re
 import shutil
+import sys
 import tempfile
-import duckdb
+from pathlib import Path
 from typing import Dict, List, Set, Tuple
 
-from util import configure_logging
+import duckdb
+
+# Ensure src/ is importable when executed directly as a script
+_SRC_DIR = str(Path(__file__).resolve().parent.parent)
+if _SRC_DIR not in sys.path:
+    sys.path.insert(0, _SRC_DIR)
+
+from observability.mlflow_sevice import log_active_artifact
+from util.util import configure_logging
 
 logger = configure_logging(__name__, log_file="logs/column_differences.log")
 
@@ -193,6 +203,7 @@ def verify_censo_columns(
     with open(log_path, "w", encoding="utf-8") as f:
         f.write(report_text)
 
+    log_active_artifact(log_path, artifact_path="etl_reports")
     logger.warning(
         "VERIFICATION FAILED: 'censo_<year>' tables have differing columns. Detailed diff logged to %s",
         log_path,
@@ -206,14 +217,30 @@ def verify_censo_columns(
 # MAIN EXECUTION
 #
 ########################################################################################################################
-if __name__ == "__main__":
-    database_path = "data/edumetric.db"
-    log_file_path = "logs/column_differences.log"
+def _parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        description="Verify whether all censo_<year> tables in DuckDB share identical columns."
+    )
+    parser.add_argument(
+        "--db-path",
+        default="data/edumetric.db",
+        help="Path to DuckDB database file (default: data/edumetric.db).",
+    )
+    parser.add_argument(
+        "--log-path",
+        default="logs/column_differences.log",
+        help="Path to write column discrepancy report.",
+    )
+    return parser.parse_args()
 
-    print(f"Verifying column schemas for censo tables in {database_path}...")
-    is_identical = verify_censo_columns(db_path=database_path, log_path=log_file_path)
+
+if __name__ == "__main__":
+    args = _parse_args()
+
+    print(f"Verifying column schemas for censo tables in {args.db_path}...")
+    is_identical = verify_censo_columns(db_path=args.db_path, log_path=args.log_path)
 
     if is_identical:
         print("Success: All censo_<year> tables have identical columns.")
     else:
-        print(f"Differences detected! Detailed report written to '{log_file_path}'.")
+        print(f"Differences detected! Detailed report written to '{args.log_path}'.")

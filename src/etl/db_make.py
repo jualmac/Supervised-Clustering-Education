@@ -1,21 +1,33 @@
 """
-Make DuckDB database
+Database creation, initialization, and schema bootstrap utilities for DuckDB.
+All database creation and population orchestration is centralized in this module.
 """
 ########################################################################################################################
-#                                                                  
+#
 # LIBRARIES
 #
 ########################################################################################################################
+import argparse
 import os
+import sys
+from pathlib import Path
+from typing import Dict, Optional
+
 import duckdb
 
-from util import configure_logging
+# Ensure src/ is importable when executed directly as a script
+_SRC_DIR = str(Path(__file__).resolve().parent.parent)
+if _SRC_DIR not in sys.path:
+    sys.path.insert(0, _SRC_DIR)
+
+from observability.mlflow_sevice import log_active_metrics, log_active_params
+from util.util import configure_logging
 
 logger = configure_logging(__name__)
 
 ########################################################################################################################
-#                                                                  
-# FUNCTION
+#
+# FUNCTIONS
 #
 ########################################################################################################################
 def ensure_duckdb_exists(
@@ -23,7 +35,14 @@ def ensure_duckdb_exists(
     storage_compatibility_version: str = "v1.0.0",
 ) -> str:
     """
-    Ensure DuckDB file and a bootstrap metadata table exist.
+    Ensure the DuckDB database file and a bootstrap metadata table exist.
+
+    Args:
+        path: Database file path.
+        storage_compatibility_version: Storage layout compatibility version (e.g. 'v1.0.0').
+
+    Returns:
+        The path to the initialized DuckDB database file.
     """
     database_directory = os.path.dirname(path)
     if database_directory:
@@ -55,3 +74,279 @@ def ensure_duckdb_exists(
         connection.close()
 
     return path
+
+
+def create_duckdb_database(
+    path: str = "data/edumetric.db",
+    storage_compatibility_version: str = "v1.0.0",
+    recreate: bool = False,
+) -> duckdb.DuckDBPyConnection:
+    """
+    Ensure DuckDB database exists under the target directory and return an open connection.
+    Uses storage_compatibility_version='v1.0.0' to ensure compatibility with GUI tools like DBeaver
+    (storage format version 64, readable by DuckDB v1.0.0+ / DBeaver DuckDB driver).
+
+    Args:
+        path: Database file path.
+        storage_compatibility_version: Storage layout compatibility version (e.g. 'v1.0.0').
+        recreate: If True, delete existing database file before creating anew.
+
+    Returns:
+        duckdb.DuckDBPyConnection: Open connection to the DuckDB database.
+    """
+    if recreate and os.path.exists(path):
+        logger.info("Removing existing database file %s to recreate with compatible storage format", path)
+        os.remove(path)
+
+    ensure_duckdb_exists(path, storage_compatibility_version=storage_compatibility_version)
+
+    config = {}
+    if storage_compatibility_version:
+        config["storage_compatibility_version"] = storage_compatibility_version
+
+    connection = duckdb.connect(path, config=config)
+    logger.info(
+        "Connected to DuckDB database at %s (storage_compatibility_version=%s)",
+        path,
+        storage_compatibility_version,
+    )
+    return connection
+
+
+def table_exists(
+    table_name: str,
+    db_path: str = "data/edumetric.db",
+    connection: Optional[duckdb.DuckDBPyConnection] = None,
+) -> bool:
+    """
+    Check whether a table exists in the DuckDB 'main' schema.
+
+    Args:
+        table_name: Name of the table to check.
+        db_path: Path to DuckDB database file (used when connection is None).
+        connection: Optional existing DuckDB connection.
+
+    Returns:
+        True if the table exists, False otherwise.
+    """
+    should_close = False
+    if connection is None:
+        if not os.path.exists(db_path):
+            return False
+        connection = duckdb.connect(db_path, read_only=True)
+        should_close = True
+
+    try:
+        res = connection.execute(
+            """
+            SELECT COUNT(*)
+            FROM information_schema.tables
+            WHERE table_schema = 'main'
+              AND table_name = ?
+            """,
+            (table_name,),
+        ).fetchone()
+        return bool(res and res[0] > 0)
+    finally:
+        if should_close:
+            connection.close()
+
+
+def build_database(
+    db_path: str = "data/edumetric.db",
+    censo_dir: str = "data/Censo Escolar/",
+    saeb_file: str = "data/IDEB/divulgacao_anos_finais_escolas_2025/divulgacao_anos_finais_escolas_2025.xlsx",
+    storage_compatibility_version: str = "v1.0.0",
+    recreate: bool = False,
+    import_censo: bool = True,
+    import_saeb: bool = True,
+    aggregate_censo: bool = True,
+    verify_columns: bool = False,
+) -> Dict[str, object]:
+    """
+    Create/initialize the DuckDB database and run raw ingestion, optional schema verification,
+    Censo aggregation, and SAEB import.
+
+    Args:
+        db_path: Path to the DuckDB database file.
+        censo_dir: Directory containing Censo_<year>.csv files.
+        saeb_file: Path to the IDEB/SAEB school-level .xlsx file.
+        storage_compatibility_version: DuckDB storage layout compatibility version.
+        recreate: If True, delete and recreate the database file from scratch.
+        import_censo: Whether to import Censo Escolar CSV files into censo_<year> tables.
+        import_saeb: Whether to import the SAEB/IDEB XLSX file into the 'saeb' table.
+        aggregate_censo: Whether to consolidate censo_<year> tables into 'censo_consolidado'.
+        verify_columns: Whether to run column schema verification across censo_<year> tables.
+
+    Returns:
+        Summary dictionary with imported/aggregated counts and metadata.
+    """
+    from etl.aggregate_censo import aggregate_censo_tables
+    from etl.data_io import import_censo_csvs, import_saeb_xlsx
+    from etl.verify_columns import verify_censo_columns
+
+    summary: Dict[str, object] = {
+        "db_path": db_path,
+        "censo_tables": {},
+        "saeb_rows": None,
+        "censo_consolidado": None,
+        "columns_identical": None,
+    }
+
+    if recreate or not os.path.exists(db_path):
+        conn = create_duckdb_database(
+            path=db_path,
+            storage_compatibility_version=storage_compatibility_version,
+            recreate=recreate,
+        )
+        conn.close()
+    else:
+        ensure_duckdb_exists(path=db_path, storage_compatibility_version=storage_compatibility_version)
+
+    if import_censo:
+        censo_counts = import_censo_csvs(
+            csv_dir=censo_dir,
+            db_path=db_path,
+            storage_compatibility_version=storage_compatibility_version,
+            recreate=False,
+        )
+        summary["censo_tables"] = censo_counts
+        log_active_metrics({f"{tbl}_rows": cnt for tbl, cnt in censo_counts.items()})
+
+    if verify_columns:
+        cols_ok = verify_censo_columns(db_path=db_path)
+        summary["columns_identical"] = cols_ok
+        log_active_params({"censo_columns_identical": cols_ok})
+
+    if aggregate_censo:
+        agg_metrics = aggregate_censo_tables(
+            db_path=db_path,
+            target_table="censo_consolidado",
+            storage_compatibility_version=storage_compatibility_version,
+        )
+        summary["censo_consolidado"] = agg_metrics
+        log_active_metrics(
+            {
+                "censo_consolidado_rows": agg_metrics["total_rows"],
+                "censo_consolidado_cols": agg_metrics["column_count"],
+                "censo_consolidado_years": agg_metrics["years"],
+            }
+        )
+
+    if import_saeb:
+        saeb_count = import_saeb_xlsx(
+            xlsx_path=saeb_file,
+            table_name="saeb",
+            db_path=db_path,
+            storage_compatibility_version=storage_compatibility_version,
+        )
+        summary["saeb_rows"] = saeb_count
+        log_active_metrics({"saeb_imported_rows": saeb_count})
+    return summary
+
+
+########################################################################################################################
+#
+# CLI / MAIN EXECUTION
+#
+########################################################################################################################
+def _parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        description="Create, initialize, and build the EduMetric-KDD DuckDB database."
+    )
+    parser.add_argument(
+        "--db-path",
+        default="data/edumetric.db",
+        help="Path to the DuckDB database file (default: data/edumetric.db).",
+    )
+    parser.add_argument(
+        "--censo-dir",
+        default="data/Censo Escolar/",
+        help="Directory containing Censo_<year>.csv files.",
+    )
+    parser.add_argument(
+        "--saeb-file",
+        default="data/IDEB/divulgacao_anos_finais_escolas_2025/divulgacao_anos_finais_escolas_2025.xlsx",
+        help="Path to the SAEB/IDEB school-level .xlsx file.",
+    )
+    parser.add_argument(
+        "--storage-version",
+        default="v1.0.0",
+        help="DuckDB storage compatibility version (default: v1.0.0).",
+    )
+    parser.add_argument(
+        "--recreate",
+        action="store_true",
+        help="Delete and recreate the DuckDB database file from scratch.",
+    )
+    parser.add_argument(
+        "--init-only",
+        action="store_true",
+        help="Only initialize/bootstrap the DuckDB file without importing or aggregating data.",
+    )
+    parser.add_argument(
+        "--saeb-only",
+        action="store_true",
+        help="Import only the SAEB/IDEB table (skips Censo CSV import and aggregation).",
+    )
+    parser.add_argument(
+        "--censo-only",
+        action="store_true",
+        help="Import and aggregate only Censo Escolar tables (skips SAEB import).",
+    )
+    parser.add_argument(
+        "--skip-aggregate",
+        action="store_true",
+        help="Skip creating/updating the 'censo_consolidado' table.",
+    )
+    parser.add_argument(
+        "--verify-columns",
+        action="store_true",
+        help="Run column verification across censo_<year> tables before aggregation.",
+    )
+    return parser.parse_args()
+
+
+if __name__ == "__main__":
+    args = _parse_args()
+
+    if args.init_only:
+        if args.recreate and os.path.exists(args.db_path):
+            os.remove(args.db_path)
+        db_file = ensure_duckdb_exists(
+            path=args.db_path,
+            storage_compatibility_version=args.storage_version,
+        )
+        print(f"Database initialized at: {db_file}")
+    else:
+        if args.saeb_only and args.censo_only:
+            raise ValueError("Cannot combine --saeb-only and --censo-only.")
+
+        do_censo = not args.saeb_only
+        do_saeb = not args.censo_only
+        do_aggregate = do_censo and not args.skip_aggregate
+
+        result = build_database(
+            db_path=args.db_path,
+            censo_dir=args.censo_dir,
+            saeb_file=args.saeb_file,
+            storage_compatibility_version=args.storage_version,
+            recreate=args.recreate,
+            import_censo=do_censo,
+            import_saeb=do_saeb,
+            aggregate_censo=do_aggregate,
+            verify_columns=args.verify_columns,
+        )
+        print("\n--- Database Build Summary ---")
+        print(f"Database: {result['db_path']}")
+        if result["censo_tables"]:
+            for tbl, cnt in result["censo_tables"].items():
+                print(f"Table '{tbl}': {cnt:,} rows")
+        if result["censo_consolidado"]:
+            agg = result["censo_consolidado"]
+            print(
+                f"Table 'censo_consolidado': {agg['total_rows']:,} rows, "
+                f"{agg['column_count']} columns across {agg['years']} years"
+            )
+        if result["saeb_rows"] is not None:
+            print(f"Table 'saeb': {result['saeb_rows']:,} rows")
