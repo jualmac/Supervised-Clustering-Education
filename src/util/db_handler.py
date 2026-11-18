@@ -11,7 +11,10 @@ import logging
 import duckdb
 import pandas as pd
 from typing import Tuple
-from util import configure_logging
+try:
+    from util.util import configure_logging
+except ImportError:
+    from src.util.util import configure_logging
 
 logger = configure_logging(__name__)
 
@@ -171,16 +174,3 @@ class DBConnection:
     def close(self):
         """Close the DuckDB connection"""
         self.connection.close()
-
-########################################################################################################################
-# # Usage Examples:
-# # Initialize the Connection;
-# db_handler = DBConnection()
-
-# # Query data;
-# query = "SELECT * FROM table"
-# dataframe = db_handler.run(query=query)
-
-# # Write data;
-# db_handler.write(df=dataframe, table_name='new_table', inplace=True)
-
