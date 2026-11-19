@@ -9,6 +9,7 @@ persistence back to DuckDB.
 # LIBRARIES
 #
 ########################################################################################################################
+from pandas.core.frame import DataFrame
 import sys
 import time
 from contextlib import nullcontext
@@ -256,5 +257,5 @@ def run_train_test_split(
 #
 ########################################################################################################################
 if __name__ == "__main__":
-    df_result = run_data_pipeline()
+    df_result: DataFrame = run_data_pipeline()
     print(f"Pipeline data completed: {df_result.shape[0]:,} rows x {df_result.shape[1]} columns")

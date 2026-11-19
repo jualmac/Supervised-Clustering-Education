@@ -7,6 +7,7 @@ Currently invokes the ETL data pipeline (src/pipelines/pipeline_data.py).
 # LIBRARIES
 #
 ########################################################################################################################
+from sklearn.compose._column_transformer import ColumnTransformer
 import argparse
 from contextlib import nullcontext
 import sys
@@ -22,7 +23,7 @@ if _SRC_DIR not in sys.path:
 # Get Pipelines;
 from observability.mlflow_sevice import MLFlowHandler
 from pipelines.pipeline_data import run_data_pipeline, run_train_test_split
-# from pipelines.pipeline_encoding import run_enconding_pipeline
+from pipelines.pipeline_encoding import run_enconding_pipeline
 # from pipelines.pipeline_training import run_regression_pipeline, run_clustering_pipeline
 # from pipelines.pipeline_imputation import run_feature_imputation
 # from pipelines.pipeline_interpretability import run_interpretability_pipeline, run_skrope_pipeline
@@ -163,7 +164,7 @@ def main() -> None:
             print(f"Saved output table: '{args.output_table}' in {args.db_path}")
 
         print("\n--- Data Splitting ---")
-        X_train, X_test, y_train, y_test = run_train_test_split(
+        X_train, X_test, y_train, y_test = run_train_test_split( 
             df=df_model,
             target_column=args.target_column,
             group_column=args.group_column,
@@ -174,17 +175,22 @@ def main() -> None:
             f"Train: {X_train.shape[0]:,} rows ({X_train[args.group_column].nunique():,} unique schools) | "
             f"Test: {X_test.shape[0]:,} rows ({X_test[args.group_column].nunique():,} unique schools)"
         )
+
+        print (df_model.columns)
     
     # print("\n--- Data Imputation ---")
     # X_train = run_feature_imputation(X_train)
-    # X_val = run_feature_imputation(X_val)
     # X_test = run_feature_imputation(X_test)
 
-    # print("\n--- Data Encoding ---")
-    # df_train, df_test = run_enconding_pipeline()
+    print("\n--- Data Encoding ---")
+    X_train = X_train.set_index('CO_ENTIDADE', 'NU_ANO_CENSO')
+    X_test = X_test.set_index('CO_ENTIDADE', 'NU_ANO_CENSO')
+    preprocessor: ColumnTransformer = run_enconding_pipeline(columns=list(X_train.columns), target_column=args.target_column)
+
+    # preprocessor_cs.fit(X_train, y_train)
 
     # print("\n--- Regression Training ---")
-    # a = run_regression_pipeline(recebe pipeline)
+    # a = run_regression_pipeline(recebe sk.pipeline)
 
     # print("\n--- Interpretability (SHAP) ---")
     # a = run_interpretability_pipeline()
