@@ -9,13 +9,14 @@ persistence back to DuckDB.
 # LIBRARIES
 #
 ########################################################################################################################
+import pandas as pd
+from pandas.core.frame import DataFrame
 import sys
 import time
 from contextlib import nullcontext
 from pathlib import Path
-from typing import Optional, Sequence, Union
-
-import pandas as pd
+from sklearn.model_selection import train_test_split
+from typing import Optional, Sequence, Union, Tuple
 
 # Ensure src/ is importable when executed directly
 _SRC_DIR = str(Path(__file__).resolve().parent.parent)
@@ -76,7 +77,7 @@ def run_data_pipeline(
     Returns:
         pd.DataFrame containing the curated, feature-engineered modeling dataset merged with SAEB/IDEB.
     """
-    start_time = time.perf_counter()
+    start_time: float = time.perf_counter()
 
     mlflow_handler: Optional[MLFlowHandler] = None
     run_ctx = nullcontext()
@@ -109,16 +110,16 @@ def run_data_pipeline(
                 }
             )
 
-        # 1. Ensure database exists
+        # Ensure database exists;
         ensure_duckdb_exists(path=db_path)
 
-        # 2. Check required base tables and build raw database when needed
-        has_censo = table_exists("censo_consolidado", db_path=db_path)
-        has_saeb = table_exists("saeb", db_path=db_path)
+        # Check required base tables and build raw database when needed;
+        has_censo: bool = table_exists("censo_consolidado", db_path=db_path)
+        has_saeb: bool = table_exists("saeb", db_path=db_path)
 
         if run_raw_import or recreate_db or not has_censo or not has_saeb:
-            do_censo = run_raw_import or recreate_db or not has_censo
-            do_saeb = run_raw_import or recreate_db or not has_saeb
+            do_censo: bool = run_raw_import or recreate_db or not has_censo
+            do_saeb: bool = run_raw_import or recreate_db or not has_saeb
             build_database(
                 db_path=db_path,
                 censo_dir=censo_dir,
@@ -130,14 +131,13 @@ def run_data_pipeline(
                 verify_columns=verify_columns,
             )
 
-        # 3. Connect and run ETL read -> transform -> optional write
-        effective_read_only = False if save_to_db else read_only
+        # Connect and run ETL read -> transform -> optional write;
+        effective_read_only: bool = False if save_to_db else read_only
         db_handler = DBConnection(path=db_path, read_only=effective_read_only)
         try:
-            df_censo = load_censo_consolidado(db_handler=db_handler, years=years)
-            df_saeb = load_saeb(db_handler=db_handler, columns=SAEB_MERGE_COLUMNS)
-
-            df_model = preprocess_modeling_data(df_censo=df_censo, df_saeb=df_saeb)
+            df_censo: DataFrame = load_censo_consolidado(db_handler=db_handler, years=years)
+            df_saeb: DataFrame = load_saeb(db_handler=db_handler, columns=SAEB_MERGE_COLUMNS)
+            df_model: DataFrame = preprocess_modeling_data(df_censo=df_censo, df_saeb=df_saeb)
 
             if save_to_db:
                 save_dataframe_to_db(
@@ -147,9 +147,9 @@ def run_data_pipeline(
                     inplace=True,
                 )
 
-            elapsed_sec = round(time.perf_counter() - start_time, 3)
+            elapsed_sec: float = round(time.perf_counter() - start_time, 3)
             if mlflow_handler is not None and mlflow_handler.enabled:
-                metrics = {
+                metrics: dict[str, float | int] = {
                     "raw_saeb_rows": df_saeb.shape[0],
                     "final_rows": df_model.shape[0],
                     "final_cols": df_model.shape[1],
@@ -159,12 +159,43 @@ def run_data_pipeline(
                 if "VL_NOTA_MEDIA" in df_model.columns:
                     metrics["non_null_saeb_rows"] = int(df_model["VL_NOTA_MEDIA"].notna().sum())
                 mlflow_handler.log_metrics(metrics)
-
+            
+            # Drop columns that are not needed for the model;
+            df_model = df_model.drop(columns=["VL_NOTA_MATEMATICA", "VL_NOTA_PORTUGUES", "VL_INDICADOR_REND", "VL_OBSERVADO"])
+            
+            # Drop rows with missing "VL_NOTA_MEDIA" target;
+            df_model = df_model.dropna(subset=["VL_NOTA_MEDIA"])
             return df_model
         finally:
             db_handler.close()
 
+def run_train_test_split(
+    df: pd.DataFrame,
+    target_column: str = "VL_NOTA_MEDIA",
+    train_size: float = 0.8,
+    test_size: float = 0.2,
+    random_state: int = 42,
+    shuffle: bool = True,
+    stratify: Optional[pd.Series] = None,
+    ) -> Tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+       """
+       """
+       #TODO: Needs to be by school ('CO_ENTIDADE') and by year ('ANO') -> Avoiding data leakeage;
+       # Split the data into training and testing sets;
+       X_train, X_test, y_train, y_test = train_test_split(
+        test_size=test_size, 
+        train_size=train_size, 
+        random_state=random_state, 
+        shuffle=shuffle, 
+        stratify=stratify)
+       return X_train, X_test, y_train, y_test
 
+
+########################################################################################################################
+#
+# MAIN EXECUTION
+#
+########################################################################################################################
 if __name__ == "__main__":
     df_result = run_data_pipeline()
     print(f"Pipeline data completed: {df_result.shape[0]:,} rows x {df_result.shape[1]} columns")

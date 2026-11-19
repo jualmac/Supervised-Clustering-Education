@@ -20,11 +20,27 @@ from sklearn.preprocessing import StandardScaler, OneHotEncoder
 # FUNCTION
 #
 ########################################################################################################################
-def enconding_pipeline(
+def run_enconding_pipeline(
     columns: list,
     target_column: Optional[str] = None
 ) -> ColumnTransformer:
     """
+    Construct sklearn ColumnTransformer for feature preprocessing and encoding;
+    
+    Creates a preprocessing pipeline with separate processing for numerical and categorical
+    features. Numerical features: median imputation + StandardScaler. Categorical features: constant
+    imputation + OneHotEncoder. Includes MissingIndicator for missing value tracking;
+    
+    Parameters:
+        numerical_cols (list): List of numerical column names to process (default: []);
+        categorical_cols (list): List of categorical column names to process (default: []);
+        missing_indicator_cols (list): List of columns to track missing values (default: ['value']);
+    
+    Returns:
+        ColumnTransformer: Configured sklearn ColumnTransformer with preprocessing steps;
+            - Numerical pipeline: SimpleImputer(strategy='median') -> StandardScaler();
+            - Categorical pipeline: SimpleImputer(strategy='constant') -> OneHotEncoder();
+            - MissingIndicator: Tracks missing values in specified columns; #TODO;
     """
     # Define columns types;
     columns_list: type[list] = columns 

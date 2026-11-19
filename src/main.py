@@ -7,6 +7,7 @@ Currently invokes the ETL data pipeline (src/pipelines/pipeline_data.py).
 # LIBRARIES
 #
 ########################################################################################################################
+from pandas.core.frame import DataFrame
 import argparse
 import sys
 from pathlib import Path
@@ -16,7 +17,12 @@ _SRC_DIR = str(Path(__file__).resolve().parent)
 if _SRC_DIR not in sys.path:
     sys.path.insert(0, _SRC_DIR)
 
-from pipelines.pipeline_data import run_data_pipeline
+# Get Pipelines;
+from pipelines.pipeline_data import run_data_pipeline, run_train_test_split
+# from pipelines.pipeline_encoding import run_enconding_pipeline
+# from pipelines.pipeline_training import run_regression_pipeline, run_clustering_pipeline
+# from pipelines.pipeline_imputation import run_feature_imputation
+# from pipelines.pipeline_interpretability import run_interpretability_pipeline, run_skrope_pipeline
 
 ########################################################################################################################
 #
@@ -82,13 +88,19 @@ def _parse_args() -> argparse.Namespace:
         action="store_true",
         help="Disable MLflow tracking for this run.",
     )
+    parser.add_argument(
+        "--target-column",
+        default="VL_NOTA_MEDIA",
+        help="Target column for modeling (default: VL_NOTA_MEDIA).",
+    )
     return parser.parse_args()
 
-
+#TODO: Transformar indicadores de "print" em elementos interativos, com um loading bar p.e.;
 def main() -> None:
-    args = _parse_args()
+    args: argparse.Namespace = _parse_args()
 
-    df_model = run_data_pipeline(
+    print("\n--- Data ETL ---")
+    df_model: DataFrame = run_data_pipeline(
         db_path=args.db_path,
         censo_dir=args.censo_dir,
         saeb_file=args.saeb_file,
@@ -113,6 +125,35 @@ def main() -> None:
     if args.save_to_db:
         print(f"Saved output table: '{args.output_table}' in {args.db_path}")
 
+    print("\n--- Data Splitting and Encoding ---")
+    X_train, X_test, y_train, y_test = run_train_test_split(df=df_model, target_column=args.target_column)
+    
+    # print("\n--- Data Imputation ---")
+    # X_train = run_feature_imputation(X_train)
+    # X_val = run_feature_imputation(X_val)
+    # X_test = run_feature_imputation(X_test)
 
+    # print("\n--- Data Encoding ---")
+    # df_train, df_test = run_enconding_pipeline()
+
+    # print("\n--- Regression Training ---")
+    # a = run_regression_pipeline(recebe pipeline)
+
+    # print("\n--- Interpretability (SHAP) ---")
+    # a = run_interpretability_pipeline()
+
+    # print("\n--- Clustering Training ---")
+    # a = run_clustering_pipeline()
+
+    # print("\n--- SkropeRules Training ---")
+    # a = run_skrope_pipeline()
+
+    print ("\n--- Model Evaluation ---")
+
+########################################################################################################################
+#
+#
+#
+########################################################################################################################
 if __name__ == "__main__":
     main()
