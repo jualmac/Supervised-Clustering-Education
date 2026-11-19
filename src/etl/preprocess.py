@@ -481,10 +481,16 @@ def filter_and_clean_censo(
     # Use 2022 as proxy for 2021 due to the COVID-19 pandemic
     df_proc["NU_ANO_CENSO"] = pd.to_numeric(df_proc["NU_ANO_CENSO"], errors="coerce").replace(2022, 2021)
 
+    for col in ("TP_SITUACAO_FUNCIONAMENTO", "TP_DEPENDENCIA", "TP_REGULAMENTACAO", "IN_REGULAR"):
+        if col in df_proc.columns:
+            df_proc[col] = pd.to_numeric(df_proc[col], errors="coerce")
+
     n_anos = df_proc["NU_ANO_CENSO"].nunique()
     escolas_sempre_ativas = (
         df_proc.groupby("CO_ENTIDADE")["TP_SITUACAO_FUNCIONAMENTO"]
         .transform(lambda x: x.isin([1]).all() and (len(x) == n_anos))
+        .fillna(False)
+        .astype(bool)
     )
 
     df_proc = df_proc[
@@ -526,25 +532,30 @@ def engineer_grouped_features(df_proc: pd.DataFrame) -> pd.DataFrame:
     for nova_col, cols_orig in GRUPOS_SOMA.items():
         present_cols = [col for col in cols_orig if col in df_out.columns]
         if present_cols:
-            df_out[nova_col] = df_out[present_cols].fillna(0).sum(axis=1)
+            numeric_block = df_out[present_cols].apply(pd.to_numeric, errors="coerce")
+            df_out[nova_col] = numeric_block.fillna(0).sum(axis=1)
 
     bib_cols = [c for c in ["IN_BIBLIOTECA", "IN_BIBLIOTECA_SALA_LEITURA", "IN_SALA_LEITURA"] if c in df_out.columns]
     if bib_cols:
-        df_out["IN_BIBLIOTECA_OU_LEITURA"] = df_out[bib_cols].fillna(0).max(axis=1)
+        df_out["IN_BIBLIOTECA_OU_LEITURA"] = df_out[bib_cols].apply(pd.to_numeric, errors="coerce").fillna(0).max(axis=1)
 
     prec_cols = [c for c in ["IN_LOCAL_FUNC_GALPAO", "IN_LOCAL_FUNC_SALAS_OUTRA_ESC", "IN_LOCAL_FUNC_OUTROS"] if c in df_out.columns]
     if prec_cols:
-        df_out["IN_LOCAL_FUNC_PRECARIO"] = df_out[prec_cols].fillna(0).max(axis=1)
+        df_out["IN_LOCAL_FUNC_PRECARIO"] = df_out[prec_cols].apply(pd.to_numeric, errors="coerce").fillna(0).max(axis=1)
 
     if "QT_SALAS_UTILIZADAS" in df_out.columns:
-        salas_denom = df_out["QT_SALAS_UTILIZADAS"].replace(0, np.nan)
+        salas_denom = pd.to_numeric(df_out["QT_SALAS_UTILIZADAS"], errors="coerce").replace(0, np.nan)
         if "QT_SALAS_UTILIZA_CLIMATIZADAS" in df_out.columns:
             df_out["PROP_SALAS_CLIMATIZADAS"] = (
-                (df_out["QT_SALAS_UTILIZA_CLIMATIZADAS"] / salas_denom).fillna(0).clip(0, 1)
+                (pd.to_numeric(df_out["QT_SALAS_UTILIZA_CLIMATIZADAS"], errors="coerce") / salas_denom)
+                .fillna(0)
+                .clip(0, 1)
             )
         if "QT_SALAS_UTILIZADAS_ACESSIVEIS" in df_out.columns:
             df_out["PROP_SALAS_ACESSIVEIS"] = (
-                (df_out["QT_SALAS_UTILIZADAS_ACESSIVEIS"] / salas_denom).fillna(0).clip(0, 1)
+                (pd.to_numeric(df_out["QT_SALAS_UTILIZADAS_ACESSIVEIS"], errors="coerce") / salas_denom)
+                .fillna(0)
+                .clip(0, 1)
             )
 
     log_active_metrics({"censo_engineered_cols": df_out.shape[1]})
@@ -584,8 +595,15 @@ def merge_censo_saeb(
     df_left = df_model.copy()
     df_right = df_saeb[available_saeb_cols].copy()
 
+    df_left["CO_ENTIDADE"] = pd.to_numeric(df_left["CO_ENTIDADE"], errors="coerce")
+    df_left["NU_ANO_CENSO"] = pd.to_numeric(df_left["NU_ANO_CENSO"], errors="coerce")
+    df_left = df_left.dropna(subset=["CO_ENTIDADE", "NU_ANO_CENSO"]).copy()
     df_left["CO_ENTIDADE"] = df_left["CO_ENTIDADE"].astype("int64")
     df_left["NU_ANO_CENSO"] = df_left["NU_ANO_CENSO"].astype("int64")
+
+    df_right["CO_ENTIDADE"] = pd.to_numeric(df_right["CO_ENTIDADE"], errors="coerce")
+    df_right["NU_ANO_CENSO"] = pd.to_numeric(df_right["NU_ANO_CENSO"], errors="coerce")
+    df_right = df_right.dropna(subset=["CO_ENTIDADE", "NU_ANO_CENSO"]).copy()
     df_right["CO_ENTIDADE"] = df_right["CO_ENTIDADE"].astype("int64")
     df_right["NU_ANO_CENSO"] = df_right["NU_ANO_CENSO"].astype("int64")
 

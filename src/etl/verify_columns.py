@@ -101,7 +101,9 @@ def verify_censo_columns(
     Returns:
         True if all tables have identical column names in identical order, False otherwise.
     """
-    os.makedirs(os.path.dirname(log_path), exist_ok=True)
+    log_dir = os.path.dirname(log_path)
+    if log_dir:
+        os.makedirs(log_dir, exist_ok=True)
 
     con, is_temp, active_path = connect_with_fallback(db_path)
     try:

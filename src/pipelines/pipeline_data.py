@@ -9,14 +9,14 @@ persistence back to DuckDB.
 # LIBRARIES
 #
 ########################################################################################################################
-import pandas as pd
-from pandas.core.frame import DataFrame
 import sys
 import time
 from contextlib import nullcontext
 from pathlib import Path
-from sklearn.model_selection import train_test_split
-from typing import Optional, Sequence, Union, Tuple
+from typing import Optional, Sequence, Tuple, Union
+
+import pandas as pd
+from sklearn.model_selection import GroupShuffleSplit
 
 # Ensure src/ is importable when executed directly
 _SRC_DIR = str(Path(__file__).resolve().parent.parent)
@@ -30,7 +30,12 @@ from etl.preprocess import (
     SAEB_MERGE_COLUMNS,
     preprocess_modeling_data,
 )
-from observability.mlflow_sevice import MLFlowHandler
+from observability.mlflow_sevice import (
+    MLFlowHandler,
+    has_active_run,
+    log_active_metrics,
+    log_active_params,
+)
 from util.db_handler import DBConnection
 from util.util import configure_logging
 
@@ -46,6 +51,7 @@ def run_data_pipeline(
     censo_dir: str = "data/Censo Escolar/",
     saeb_file: str = "data/IDEB/divulgacao_anos_finais_escolas_2025/divulgacao_anos_finais_escolas_2025.xlsx",
     years: Sequence[Union[str, int]] = CENSO_MODELING_YEARS,
+    target_column: str = "VL_NOTA_MEDIA",
     run_raw_import: bool = False,
     recreate_db: bool = False,
     verify_columns: bool = False,
@@ -64,8 +70,9 @@ def run_data_pipeline(
         censo_dir: Path to raw Censo_<year>.csv files (used if raw import is needed).
         saeb_file: Path to the raw SAEB/IDEB .xlsx file (used if raw import is needed).
         years: Census years to load from 'censo_consolidado'.
+        target_column: Target SAEB column to retain and filter non-null rows on (default: 'VL_NOTA_MEDIA').
         run_raw_import: Force raw Censo & SAEB ingestion and Censo aggregation before preprocessing.
-        recreate_db: Delete and recreate the DuckDB database from raw files.
+        recreate_db: Delete and recreate the DuckDB database from scratch before running ETL.
         verify_columns: Verify Censo column schemas during raw database build.
         save_to_db: Persist the resulting modeling DataFrame into DuckDB.
         output_table: Target DuckDB table name when save_to_db is True.
@@ -79,9 +86,8 @@ def run_data_pipeline(
     """
     start_time: float = time.perf_counter()
 
-    mlflow_handler: Optional[MLFlowHandler] = None
     run_ctx = nullcontext()
-    if track_mlflow:
+    if track_mlflow and not has_active_run():
         try:
             mlflow_handler = MLFlowHandler(
                 experiment_name=experiment_name,
@@ -94,14 +100,14 @@ def run_data_pipeline(
                 )
         except Exception as e:
             logger.warning("Failed to initialize MLflow tracking (%s); continuing without MLflow.", e)
-            mlflow_handler = None
 
     with run_ctx:
-        if mlflow_handler is not None and mlflow_handler.enabled:
-            mlflow_handler.log_params(
+        if track_mlflow:
+            log_active_params(
                 {
                     "db_path": db_path,
                     "years": ",".join(str(y) for y in years),
+                    "target_column": target_column,
                     "run_raw_import": run_raw_import,
                     "recreate_db": recreate_db,
                     "verify_columns": verify_columns,
@@ -135,9 +141,20 @@ def run_data_pipeline(
         effective_read_only: bool = False if save_to_db else read_only
         db_handler = DBConnection(path=db_path, read_only=effective_read_only)
         try:
-            df_censo: DataFrame = load_censo_consolidado(db_handler=db_handler, years=years)
-            df_saeb: DataFrame = load_saeb(db_handler=db_handler, columns=SAEB_MERGE_COLUMNS)
-            df_model: DataFrame = preprocess_modeling_data(df_censo=df_censo, df_saeb=df_saeb)
+            df_censo: pd.DataFrame = load_censo_consolidado(db_handler=db_handler, years=years)
+            df_saeb: pd.DataFrame = load_saeb(db_handler=db_handler, columns=SAEB_MERGE_COLUMNS)
+            df_model: pd.DataFrame = preprocess_modeling_data(df_censo=df_censo, df_saeb=df_saeb)
+
+            # Drop non-target SAEB metric columns to prevent target leakage;
+            saeb_metric_cols = [
+                col for col in SAEB_MERGE_COLUMNS
+                if col not in ("CO_ENTIDADE", "NU_ANO_CENSO", target_column)
+            ]
+            df_model = df_model.drop(columns=saeb_metric_cols, errors="ignore")
+
+            # Drop rows with missing target;
+            if target_column in df_model.columns:
+                df_model = df_model.dropna(subset=[target_column]).copy()
 
             if save_to_db:
                 save_dataframe_to_db(
@@ -148,7 +165,7 @@ def run_data_pipeline(
                 )
 
             elapsed_sec: float = round(time.perf_counter() - start_time, 3)
-            if mlflow_handler is not None and mlflow_handler.enabled:
+            if track_mlflow:
                 metrics: dict[str, float | int] = {
                     "raw_saeb_rows": df_saeb.shape[0],
                     "final_rows": df_model.shape[0],
@@ -156,15 +173,10 @@ def run_data_pipeline(
                     "unique_schools": int(df_model["CO_ENTIDADE"].nunique()),
                     "pipeline_duration_sec": elapsed_sec,
                 }
-                if "VL_NOTA_MEDIA" in df_model.columns:
-                    metrics["non_null_saeb_rows"] = int(df_model["VL_NOTA_MEDIA"].notna().sum())
-                mlflow_handler.log_metrics(metrics)
-            
-            # Drop columns that are not needed for the model;
-            df_model = df_model.drop(columns=["VL_NOTA_MATEMATICA", "VL_NOTA_PORTUGUES", "VL_INDICADOR_REND", "VL_OBSERVADO"])
-            
-            # Drop rows with missing "VL_NOTA_MEDIA" target;
-            df_model = df_model.dropna(subset=["VL_NOTA_MEDIA"])
+                if target_column in df_model.columns:
+                    metrics["non_null_saeb_rows"] = int(df_model[target_column].notna().sum())
+                log_active_metrics(metrics)
+
             return df_model
         finally:
             db_handler.close()
@@ -172,23 +184,70 @@ def run_data_pipeline(
 def run_train_test_split(
     df: pd.DataFrame,
     target_column: str = "VL_NOTA_MEDIA",
-    train_size: float = 0.8,
+    group_column: str = "CO_ENTIDADE",
     test_size: float = 0.2,
     random_state: int = 42,
-    shuffle: bool = True,
-    stratify: Optional[pd.Series] = None,
-    ) -> Tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame, pd.DataFrame]:
-       """
-       """
-       #TODO: Needs to be by school ('CO_ENTIDADE') and by year ('ANO') -> Avoiding data leakeage;
-       # Split the data into training and testing sets;
-       X_train, X_test, y_train, y_test = train_test_split(
-        test_size=test_size, 
-        train_size=train_size, 
-        random_state=random_state, 
-        shuffle=shuffle, 
-        stratify=stratify)
-       return X_train, X_test, y_train, y_test
+) -> Tuple[pd.DataFrame, pd.DataFrame, pd.Series, pd.Series]:
+    """
+    Split the modeling DataFrame into train and test sets grouped by school (CO_ENTIDADE),
+    ensuring the same school never appears in both train and test across different years.
+
+    Args:
+        df: Preprocessed modeling DataFrame.
+        target_column: Name of the target column (default: 'VL_NOTA_MEDIA').
+        group_column: Column defining indivisible groups (default: 'CO_ENTIDADE').
+        test_size: Proportion of groups to allocate to the test set (default: 0.2).
+        random_state: Random seed for reproducible group shuffling (default: 42).
+
+    Returns:
+        Tuple of (X_train, X_test, y_train, y_test).
+    """
+    if target_column not in df.columns:
+        raise ValueError(f"Target column '{target_column}' not found in DataFrame.")
+    if group_column not in df.columns:
+        raise ValueError(f"Group column '{group_column}' not found in DataFrame.")
+    if df[target_column].isna().any():
+        raise ValueError(f"Target column '{target_column}' contains missing values; drop or impute before splitting.")
+    if df[group_column].isna().any():
+        raise ValueError(f"Group column '{group_column}' contains missing values; cannot perform leak-free group split.")
+
+    # Separate features and target;
+    X: pd.DataFrame = df.drop(columns=[target_column])
+    y: pd.Series = df[target_column]
+    groups: pd.Series = df[group_column]
+
+    # Splitting method -> Encodes arbitrary groupings, in this case, by School;
+    splitter = GroupShuffleSplit(n_splits=1, test_size=test_size, random_state=random_state)
+    train_idx, test_idx = next(splitter.split(X, y, groups=groups))
+
+    X_train = X.iloc[train_idx].copy()
+    X_test = X.iloc[test_idx].copy()
+    y_train = y.iloc[train_idx].copy()
+    y_test = y.iloc[test_idx].copy()
+
+    train_groups = set(X_train[group_column].unique())
+    test_groups = set(X_test[group_column].unique())
+    overlap = train_groups.intersection(test_groups)
+    if overlap:
+        raise RuntimeError(f"Data leakage detected: {len(overlap)} groups appear in both train and test.")
+
+    log_active_metrics(
+        {
+            "train_rows": len(X_train),
+            "test_rows": len(X_test),
+            "train_unique_groups": len(train_groups),
+            "test_unique_groups": len(test_groups),
+        }
+    )
+    logger.info(
+        "GroupShuffleSplit by '%s': train=%d rows (%d groups), test=%d rows (%d groups), overlap=0.",
+        group_column,
+        len(X_train),
+        len(train_groups),
+        len(X_test),
+        len(test_groups),
+    )
+    return X_train, X_test, y_train, y_test
 
 
 ########################################################################################################################

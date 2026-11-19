@@ -7,10 +7,12 @@ Currently invokes the ETL data pipeline (src/pipelines/pipeline_data.py).
 # LIBRARIES
 #
 ########################################################################################################################
-from pandas.core.frame import DataFrame
 import argparse
+from contextlib import nullcontext
 import sys
 from pathlib import Path
+
+import pandas as pd
 
 # Ensure src/ is importable regardless of working directory
 _SRC_DIR = str(Path(__file__).resolve().parent)
@@ -18,6 +20,7 @@ if _SRC_DIR not in sys.path:
     sys.path.insert(0, _SRC_DIR)
 
 # Get Pipelines;
+from observability.mlflow_sevice import MLFlowHandler
 from pipelines.pipeline_data import run_data_pipeline, run_train_test_split
 # from pipelines.pipeline_encoding import run_enconding_pipeline
 # from pipelines.pipeline_training import run_regression_pipeline, run_clustering_pipeline
@@ -93,40 +96,84 @@ def _parse_args() -> argparse.Namespace:
         default="VL_NOTA_MEDIA",
         help="Target column for modeling (default: VL_NOTA_MEDIA).",
     )
+    parser.add_argument(
+        "--group-column",
+        default="CO_ENTIDADE",
+        help="Group column for leak-free train/test split (default: CO_ENTIDADE).",
+    )
+    parser.add_argument(
+        "--test-size",
+        type=float,
+        default=0.2,
+        help="Proportion of school groups allocated to the test set (default: 0.2).",
+    )
+    parser.add_argument(
+        "--random-state",
+        type=int,
+        default=42,
+        help="Random seed for reproducible train/test splitting (default: 42).",
+    )
     return parser.parse_args()
 
 #TODO: Transformar indicadores de "print" em elementos interativos, com um loading bar p.e.;
 def main() -> None:
     args: argparse.Namespace = _parse_args()
 
-    print("\n--- Data ETL ---")
-    df_model: DataFrame = run_data_pipeline(
-        db_path=args.db_path,
-        censo_dir=args.censo_dir,
-        saeb_file=args.saeb_file,
-        run_raw_import=args.import_raw,
-        recreate_db=args.recreate_db,
-        verify_columns=args.verify_columns,
-        save_to_db=args.save_to_db,
-        output_table=args.output_table,
-        track_mlflow=not args.no_mlflow,
-        experiment_name=args.experiment_name,
-        mlflow_tracking_uri=args.mlflow_tracking_uri,
-    )
+    run_ctx = nullcontext()
+    if not args.no_mlflow:
+        try:
+            mlflow_handler = MLFlowHandler(
+                experiment_name=args.experiment_name,
+                tracking_uri=args.mlflow_tracking_uri,
+            )
+            if mlflow_handler.enabled:
+                run_ctx = mlflow_handler.start_run(
+                    run_name="edumetric_pipeline",
+                    tags={"pipeline": "main"},
+                )
+        except Exception as e:
+            print(f"[WARNING] Failed to initialize MLflow tracking ({e}); continuing without MLflow.")
 
-    print("\n--- EduMetric-KDD ETL Pipeline Summary ---")
-    print(f"Rows: {df_model.shape[0]:,}")
-    print(f"Columns: {df_model.shape[1]}")
-    print(f"Unique schools (CO_ENTIDADE): {df_model['CO_ENTIDADE'].nunique():,}")
-    print(f"Census years (NU_ANO_CENSO): {sorted(df_model['NU_ANO_CENSO'].dropna().unique().tolist())}")
-    if "VL_NOTA_MEDIA" in df_model.columns:
-        non_null_saeb = int(df_model["VL_NOTA_MEDIA"].notna().sum())
-        print(f"Non-null VL_NOTA_MEDIA rows: {non_null_saeb:,}")
-    if args.save_to_db:
-        print(f"Saved output table: '{args.output_table}' in {args.db_path}")
+    with run_ctx:
+        print("\n--- Data ETL ---")
+        df_model: pd.DataFrame = run_data_pipeline(
+            db_path=args.db_path,
+            censo_dir=args.censo_dir,
+            saeb_file=args.saeb_file,
+            target_column=args.target_column,
+            run_raw_import=args.import_raw,
+            recreate_db=args.recreate_db,
+            verify_columns=args.verify_columns,
+            save_to_db=args.save_to_db,
+            output_table=args.output_table,
+            track_mlflow=not args.no_mlflow,
+            experiment_name=args.experiment_name,
+            mlflow_tracking_uri=args.mlflow_tracking_uri,
+        )
 
-    print("\n--- Data Splitting and Encoding ---")
-    X_train, X_test, y_train, y_test = run_train_test_split(df=df_model, target_column=args.target_column)
+        print("\n--- EduMetric-KDD ETL Pipeline Summary ---")
+        print(f"Rows: {df_model.shape[0]:,}")
+        print(f"Columns: {df_model.shape[1]}")
+        print(f"Unique schools (CO_ENTIDADE): {df_model['CO_ENTIDADE'].nunique():,}")
+        print(f"Census years (NU_ANO_CENSO): {sorted(df_model['NU_ANO_CENSO'].dropna().unique().tolist())}")
+        if args.target_column in df_model.columns:
+            non_null_target = int(df_model[args.target_column].notna().sum())
+            print(f"Non-null {args.target_column} rows: {non_null_target:,}")
+        if args.save_to_db:
+            print(f"Saved output table: '{args.output_table}' in {args.db_path}")
+
+        print("\n--- Data Splitting ---")
+        X_train, X_test, y_train, y_test = run_train_test_split(
+            df=df_model,
+            target_column=args.target_column,
+            group_column=args.group_column,
+            test_size=args.test_size,
+            random_state=args.random_state,
+        )
+        print(
+            f"Train: {X_train.shape[0]:,} rows ({X_train[args.group_column].nunique():,} unique schools) | "
+            f"Test: {X_test.shape[0]:,} rows ({X_test[args.group_column].nunique():,} unique schools)"
+        )
     
     # print("\n--- Data Imputation ---")
     # X_train = run_feature_imputation(X_train)

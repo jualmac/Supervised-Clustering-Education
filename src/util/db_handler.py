@@ -11,10 +11,7 @@ import logging
 import duckdb
 import pandas as pd
 from typing import Tuple
-try:
-    from util.util import configure_logging
-except ImportError:
-    from src.util.util import configure_logging
+from .util import configure_logging
 
 logger = configure_logging(__name__)
 
@@ -45,8 +42,9 @@ class DBConnection:
                 AND table_type = 'BASE TABLE';
             """
             test_connection = self.run(test_query)
+            result_df = test_connection.get("result")
 
-            if not test_connection.get('result').empty:
+            if result_df is not None and not result_df.empty:
                 logger.info("Connection successful to database on file %s", self.path)
                 return self.connection
             else:
@@ -102,45 +100,45 @@ class DBConnection:
             if inplace or table_df.empty:
                 # Replace table or create if doesn't exist;
                 self.connection.register("tmp_df", df)
-                self.connection.sql(f"DROP TABLE IF EXISTS {table_name}")
-                self.connection.sql(f"CREATE TABLE {table_name} AS SELECT * FROM tmp_df")
-                self.connection.unregister("tmp_df")
-                self.connection.table(f"{table_name}").show()
+                try:
+                    self.connection.execute(f"CREATE OR REPLACE TABLE {table_name} AS SELECT * FROM tmp_df")
+                finally:
+                    self.connection.unregister("tmp_df")
             else:
                 self.connection.register("tmp_df", df)
+                try:
+                    # Build an append statement aligned to the target table schema instead of relying on positional INSERT *;
+                    target_columns_info = self.connection.execute(
+                        f"PRAGMA table_info('{table_name}')"
+                    ).fetchall()
+                    target_columns = [row[1] for row in target_columns_info]
+                    target_types = {row[1]: row[2] for row in target_columns_info}
+                    source_columns = set(df.columns.tolist())
 
-                # Build an append statement aligned to the target table schema instead of relying on positional INSERT *;
-                target_columns_info = self.connection.execute(
-                    f"PRAGMA table_info('{table_name}')"
-                ).fetchall()
-                target_columns = [row[1] for row in target_columns_info]
-                target_types = {row[1]: row[2] for row in target_columns_info}
-                source_columns = set(df.columns.tolist())
+                    # Quote identifiers to safely handle special characters and avoid SQL parser issues on column names;
+                    quoted_target_columns = [f"\"{column_name.replace('\"', '\"\"')}\"" for column_name in target_columns]
+                    cast_expressions: list[str] = []
 
-                # Quote identifiers to safely handle special characters and avoid SQL parser issues on column names;
-                quoted_target_columns = [f"\"{column_name.replace('\"', '\"\"')}\"" for column_name in target_columns]
-                cast_expressions: list[str] = []
+                    # Each target column is populated by name with TRY_CAST to avoid hard-fail on type drifts across API batches;
+                    for column_name in target_columns:
+                        escaped_column_name = column_name.replace("\"", "\"\"")
+                        target_type = target_types[column_name]
+                        if column_name in source_columns:
+                            cast_expressions.append(
+                                f"TRY_CAST(\"{escaped_column_name}\" AS {target_type}) AS \"{escaped_column_name}\""
+                            )
+                        else:
+                            cast_expressions.append(
+                                f"CAST(NULL AS {target_type}) AS \"{escaped_column_name}\""
+                            )
 
-                # Each target column is populated by name with TRY_CAST to avoid hard-fail on type drifts across API batches;
-                for column_name in target_columns:
-                    escaped_column_name = column_name.replace("\"", "\"\"")
-                    target_type = target_types[column_name]
-                    if column_name in source_columns:
-                        cast_expressions.append(
-                            f"TRY_CAST(\"{escaped_column_name}\" AS {target_type}) AS \"{escaped_column_name}\""
-                        )
-                    else:
-                        cast_expressions.append(
-                            f"CAST(NULL AS {target_type}) AS \"{escaped_column_name}\""
-                        )
-
-                insert_query = (
-                    f"INSERT INTO {table_name} ({', '.join(quoted_target_columns)}) "
-                    f"SELECT {', '.join(cast_expressions)} FROM tmp_df"
-                )
-                self.connection.execute(insert_query)
-                self.connection.unregister("tmp_df")
-                self.connection.table(f"{table_name}").show()
+                    insert_query = (
+                        f"INSERT INTO {table_name} ({', '.join(quoted_target_columns)}) "
+                        f"SELECT {', '.join(cast_expressions)} FROM tmp_df"
+                    )
+                    self.connection.execute(insert_query)
+                finally:
+                    self.connection.unregister("tmp_df")
             logger.info("Inserted data into %s", table_name)
         except Exception as e:
             logger.error("Failed to insert data into %s: %s", table_name, e)
@@ -159,14 +157,16 @@ class DBConnection:
             for obj_type, names in objects.items():
                 if not names:
                     continue
-                if obj_type.lower() == "table":
-                    query = f"DROP TABLE IF EXISTS {', '.join(names)}"
-                elif obj_type.lower() == "view":
-                    query = f"DROP VIEW IF EXISTS {', '.join(names)}"
+                obj_kind = obj_type.lower()
+                if obj_kind == "table":
+                    for name in names:
+                        self.connection.execute(f"DROP TABLE IF EXISTS {name}")
+                elif obj_kind == "view":
+                    for name in names:
+                        self.connection.execute(f"DROP VIEW IF EXISTS {name}")
                 else:
                     logger.error("Unsupported object type: %s", obj_type)
                     continue
-                self.connection.execute(query)
             logger.info("Specified tables and views dropped successfully.")
         except Exception as e:
             logger.error("Failed to drop objects due to: %s", e)

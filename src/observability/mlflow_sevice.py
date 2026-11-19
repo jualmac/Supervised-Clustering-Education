@@ -203,33 +203,9 @@ class MLFlowHandler:
             return {}
 
 
-def log_active_metrics(metrics: Dict[str, float], step: Optional[int] = None) -> None:
-    """
-    Convenience helper to log metrics to whatever MLflow run is currently active,
-    without requiring an explicit MLFlowHandler reference.
-    """
-    if not HAS_MLFLOW or mlflow.active_run() is None:
-        return
-    numeric_metrics = {str(k): float(v) for k, v in metrics.items() if v is not None}
-    if numeric_metrics:
-        mlflow.log_metrics(numeric_metrics, step=step)
-
-
-def log_active_params(params: Dict[str, Any]) -> None:
-    """Convenience helper to log params to the currently active MLflow run."""
-    if not HAS_MLFLOW or mlflow.active_run() is None:
-        return
-    sanitized = {str(k): (str(v)[:500] if v is not None else "None") for k, v in params.items()}
-    if sanitized:
-        mlflow.log_params(sanitized)
-
-
-def log_active_artifact(local_path: str, artifact_path: Optional[str] = None) -> None:
-    """Convenience helper to log a local file artifact to the currently active MLflow run."""
-    if not HAS_MLFLOW or mlflow.active_run() is None or not os.path.exists(local_path):
-        return
-    mlflow.log_artifact(local_path, artifact_path=artifact_path)
-
+def has_active_run() -> bool:
+    """Return True if MLflow is available and a run is currently active."""
+    return bool(HAS_MLFLOW and mlflow.active_run() is not None)
 
 
 def log_active_metrics(metrics: Dict[str, float], step: Optional[int] = None) -> None:

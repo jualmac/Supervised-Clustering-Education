@@ -29,15 +29,18 @@ def configure_logging(logger_name: str | None = None, log_file: str = "logs/pipe
     Configure application logging with both console and file handlers.
 
     Uses root logger to avoid duplicate handler setup across modules. Safe to call multiple
-    times; handlers are only attached once.
+    times; if a distinct log_file is requested later, adds a FileHandler for it once.
     """
-    os.makedirs(os.path.dirname(log_file), exist_ok=True)
+    log_dir = os.path.dirname(log_file)
+    if log_dir:
+        os.makedirs(log_dir, exist_ok=True)
+
+    formatter = logging.Formatter(
+        fmt="%(asctime)s - %(levelname)s - %(name)s - %(message)s",
+        datefmt="%Y-%m-%d %H:%M:%S",
+    )
     root_logger = logging.getLogger()
     if not root_logger.handlers:
-        formatter = logging.Formatter(
-            fmt="%(asctime)s - %(levelname)s - %(name)s - %(message)s",
-            datefmt="%Y-%m-%d %H:%M:%S",
-        )
         root_logger.setLevel(level)
 
         file_handler = logging.FileHandler(log_file)
@@ -47,6 +50,17 @@ def configure_logging(logger_name: str | None = None, log_file: str = "logs/pipe
         stream_handler = logging.StreamHandler()
         stream_handler.setFormatter(formatter)
         root_logger.addHandler(stream_handler)
+    else:
+        target_path = os.path.abspath(log_file)
+        existing_paths = {
+            os.path.abspath(h.baseFilename)
+            for h in root_logger.handlers
+            if isinstance(h, logging.FileHandler)
+        }
+        if target_path not in existing_paths:
+            file_handler = logging.FileHandler(log_file)
+            file_handler.setFormatter(formatter)
+            root_logger.addHandler(file_handler)
 
     return logging.getLogger(logger_name or __name__)
 
