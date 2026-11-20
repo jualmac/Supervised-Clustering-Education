@@ -1,22 +1,72 @@
-    # # Add preprocessor;
-    # steps = [("preprocessor", preprocessor)]
+"""
+"""
+########################################################################################################################
+#
+# LIBRARIES
+#
+########################################################################################################################
+import pandas as pd
+import numpy as np
+from typing import Optional
 
-    # # Add feature selection if requested;
+from sklearn.pipeline import Pipeline
+from sklearn.compose import ColumnTransformer
+from sklearn.feature_selection import SelectKBest
+
+from src.models.regression_xgboost import make_regressor
+from src.interpretability.shap_values import make_shap
+from src.models.clustering_kmeans import make_kmeans
+from src.interpretability.skrope_rules import make_skrules
+
+########################################################################################################################
+#
+# PIPELINES
+#
+########################################################################################################################
+def run_regression_pipeline(
+    preprocessor: ColumnTransformer,
+    model: str,
+    model_name: str,
+    use_feature_selection: bool = False,
+    random_state: int = 42,
+    n_features: int = 50,
+    n_jobs: int = -1,
+    n_trials: int = 10,
+    batch: int = 64
+    ):
+    """
+    Construct sklearn Pipeline for regression;
+    """
+
+    steps: list[str] = [('preprocessor', preprocessor)]
+
     # if use_feature_selection:
-    #     n_feat = n_features if n_features is not None else 50
-    #     steps.append(("feature_selection", FeatureImportanceSelector(n_features=n_feat, mode=mode)))
-    
+    #     steps.append(('feature_selection', SelectKBest(score_func=f_regression, k=n_features)))
 
-    
-    # # Add model as final step;
-    # steps.append((model_name, model))
-    # return Pipeline(steps)
+    # Add Regression to the Pipeline;
+    steps.append[('regression', make_regressor())]
+    return Pipeline(steps)
 
-        #     'DUMMY': create_model_pipeline(
-        #     DummyModels(strategy='mean', random_state=random_state, log_mlflow=log_mlflow, **kwargs),
-        #     preprocessor,
-        #     model_name='DUMMY',
-        #     use_feature_selection=use_feature_selection,
-        #     n_features=n_features,
-        #     mode=mode
-        # )
+
+def run_regression_pipeline(
+    preprocessor: ColumnTransformer,
+    model: str,
+    model_name: str,
+    use_feature_selection: bool = False,
+    random_state: int = 42,
+    n_features: int = 50,
+    n_jobs: int = -1,
+    n_trials: int = 10,
+    batch: int = 64
+    ):
+    """
+    Construct sklearn Pipeline for regression;
+    """
+    steps: list[str] = [('preprocessor', preprocessor)]
+
+    # if use_feature_selection:
+    #     steps.append(('feature_selection', SelectKBest(score_func=f_regression, k=n_features)))
+
+    # Add Regression to the Pipeline;
+    steps.append[('clusterization', make_kmeans())]
+    return Pipeline(steps)

@@ -24,7 +24,7 @@ if _SRC_DIR not in sys.path:
 from observability.mlflow_sevice import MLFlowHandler
 from pipelines.pipeline_data import run_data_pipeline, run_train_test_split
 from pipelines.pipeline_encoding import run_enconding_pipeline
-# from pipelines.pipeline_training import run_regression_pipeline, run_clustering_pipeline
+from pipelines.pipeline_training import run_regression_pipeline, run_clustering_pipeline
 # from pipelines.pipeline_imputation import run_feature_imputation
 # from pipelines.pipeline_interpretability import run_interpretability_pipeline, run_skrope_pipeline
 
@@ -186,11 +186,17 @@ def main() -> None:
     X_train = X_train.set_index('CO_ENTIDADE', 'NU_ANO_CENSO')
     X_test = X_test.set_index('CO_ENTIDADE', 'NU_ANO_CENSO')
     preprocessor: ColumnTransformer = run_enconding_pipeline(columns=list(X_train.columns), target_column=args.target_column)
+    preprocessor.fit(X_train, y_train) # Now it 'stores' the X_train and y_train, as it is fitted with them; 
 
-    # preprocessor_cs.fit(X_train, y_train)
-
-    # print("\n--- Regression Training ---")
-    # a = run_regression_pipeline(recebe sk.pipeline)
+    print("\n--- Regression Training ---")
+    a = run_regression_pipeline(
+        preprocessor=preprocessor,
+        random_state=args.random_state,
+        use_feature_selection=args.use_feature_selection,
+        n_jobs=args.n_jobs,
+        n_trials=args.n_trials,
+        batch=args.batch,
+        )
 
     # print("\n--- Interpretability (SHAP) ---")
     # a = run_interpretability_pipeline()
