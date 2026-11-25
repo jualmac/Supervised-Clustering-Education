@@ -73,6 +73,8 @@ def _log_sklearn_model_compat(
     kwargs: Dict[str, Any] = {}
     if input_example is not None:
         kwargs["input_example"] = input_example
+    if "serialization_format" in sig_params:
+        kwargs["serialization_format"] = "cloudpickle"
     if "name" in sig_params:
         mlflow.sklearn.log_model(model, name=artifact_name, **kwargs)
     else:
