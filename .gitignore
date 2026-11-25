@@ -2,7 +2,6 @@
 .agents/
 
 # Tests
-test*
 mlruns/
 
 # Large data files;
