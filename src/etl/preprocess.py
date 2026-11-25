@@ -486,12 +486,10 @@ def filter_and_clean_censo(
             df_proc[col] = pd.to_numeric(df_proc[col], errors="coerce")
 
     n_anos = df_proc["NU_ANO_CENSO"].nunique()
-    escolas_sempre_ativas = (
-        df_proc.groupby("CO_ENTIDADE")["TP_SITUACAO_FUNCIONAMENTO"]
-        .transform(lambda x: x.isin([1]).all() and (len(x) == n_anos))
-        .fillna(False)
-        .astype(bool)
-    )
+    is_active = df_proc["TP_SITUACAO_FUNCIONAMENTO"].eq(1).fillna(False)
+    active_counts = is_active.groupby(df_proc["CO_ENTIDADE"]).transform("sum")
+    total_counts = df_proc["CO_ENTIDADE"].groupby(df_proc["CO_ENTIDADE"]).transform("size")
+    escolas_sempre_ativas = (active_counts == n_anos) & (total_counts == n_anos)
 
     df_proc = df_proc[
         escolas_sempre_ativas
@@ -502,9 +500,15 @@ def filter_and_clean_censo(
 
     # INEP placeholders -> NaN
     df_proc.replace([88888, 99999], np.nan, inplace=True)
+    in_cols = [c for c in df_proc.columns if c.startswith("IN_") and c != "IN_REGULAR"]
+    tp_sentinel_9_cols = [
+        c for c in ("TP_REDE_LOCAL", "TP_PROPOSTA_PEDAGOGICA", "TP_RESPONSAVEL_REGULAMENTACAO")
+        if c in df_proc.columns
+    ]
     lixo_cols = [col for col in COLS_TRATAMENTO_LIXO if col in df_proc.columns]
-    if lixo_cols:
-        df_proc[lixo_cols] = df_proc[lixo_cols].replace(9, np.nan)
+    sentinel_9_cols = sorted(set(in_cols + tp_sentinel_9_cols + lixo_cols))
+    for col in sentinel_9_cols:
+        df_proc[col] = pd.to_numeric(df_proc[col], errors="coerce").replace(9, np.nan)
 
     log_active_metrics({"censo_filtered_rows": df_proc.shape[0], "censo_filtered_cols": df_proc.shape[1]})
     logger.info("Filtered and cleaned Censo data: %d rows x %d columns.", df_proc.shape[0], df_proc.shape[1])
@@ -514,12 +518,22 @@ def filter_and_clean_censo(
 def compute_school_days(df_proc: pd.DataFrame) -> pd.DataFrame:
     """
     Compute school calendar duration in days ('QT_DIAS_LETIVOS') from start and end dates.
+    Supports both 4-digit (%Y) and 2-digit (%y, used in 2023 Censo) year formats and
+    masks implausible calendar durations outside [100, 366] days to NaN.
     """
     df_out = df_proc.copy()
     if "DT_ANO_LETIVO_INICIO" in df_out.columns and "DT_ANO_LETIVO_TERMINO" in df_out.columns:
         dt_ini = pd.to_datetime(df_out["DT_ANO_LETIVO_INICIO"], format="%d%b%Y:%H:%M:%S", errors="coerce")
+        dt_ini = dt_ini.fillna(
+            pd.to_datetime(df_out["DT_ANO_LETIVO_INICIO"], format="%d%b%y:%H:%M:%S", errors="coerce")
+        )
         dt_fim = pd.to_datetime(df_out["DT_ANO_LETIVO_TERMINO"], format="%d%b%Y:%H:%M:%S", errors="coerce")
-        df_out["QT_DIAS_LETIVOS"] = (dt_fim - dt_ini).dt.days
+        dt_fim = dt_fim.fillna(
+            pd.to_datetime(df_out["DT_ANO_LETIVO_TERMINO"], format="%d%b%y:%H:%M:%S", errors="coerce")
+        )
+        days = (dt_fim - dt_ini).dt.days.astype("float64")
+        days = days.mask((days < 100) | (days > 366), np.nan)
+        df_out["QT_DIAS_LETIVOS"] = days
     return df_out
 
 
@@ -533,15 +547,19 @@ def engineer_grouped_features(df_proc: pd.DataFrame) -> pd.DataFrame:
         present_cols = [col for col in cols_orig if col in df_out.columns]
         if present_cols:
             numeric_block = df_out[present_cols].apply(pd.to_numeric, errors="coerce")
-            df_out[nova_col] = numeric_block.fillna(0).sum(axis=1)
+            df_out[nova_col] = numeric_block.sum(axis=1, min_count=1)
 
     bib_cols = [c for c in ["IN_BIBLIOTECA", "IN_BIBLIOTECA_SALA_LEITURA", "IN_SALA_LEITURA"] if c in df_out.columns]
     if bib_cols:
-        df_out["IN_BIBLIOTECA_OU_LEITURA"] = df_out[bib_cols].apply(pd.to_numeric, errors="coerce").fillna(0).max(axis=1)
+        df_out["IN_BIBLIOTECA_OU_LEITURA"] = (
+            df_out[bib_cols].apply(pd.to_numeric, errors="coerce").max(axis=1, skipna=True)
+        )
 
     prec_cols = [c for c in ["IN_LOCAL_FUNC_GALPAO", "IN_LOCAL_FUNC_SALAS_OUTRA_ESC", "IN_LOCAL_FUNC_OUTROS"] if c in df_out.columns]
     if prec_cols:
-        df_out["IN_LOCAL_FUNC_PRECARIO"] = df_out[prec_cols].apply(pd.to_numeric, errors="coerce").fillna(0).max(axis=1)
+        df_out["IN_LOCAL_FUNC_PRECARIO"] = (
+            df_out[prec_cols].apply(pd.to_numeric, errors="coerce").max(axis=1, skipna=True)
+        )
 
     if "QT_SALAS_UTILIZADAS" in df_out.columns:
         salas_denom = pd.to_numeric(df_out["QT_SALAS_UTILIZADAS"], errors="coerce").replace(0, np.nan)
