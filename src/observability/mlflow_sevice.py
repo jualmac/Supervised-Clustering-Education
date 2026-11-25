@@ -8,8 +8,11 @@ and querying best runs.
 # LIBRARIES
 #
 ########################################################################################################################
+import inspect
+import math
 import os
 import sys
+import urllib.request
 from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
@@ -32,6 +35,48 @@ except ImportError:
 from util.util import configure_logging
 
 logger = configure_logging(__name__)
+
+########################################################################################################################
+#
+# HELPERS
+#
+########################################################################################################################
+def _default_sqlite_uri() -> str:
+    project_root = Path(__file__).resolve().parent.parent.parent
+    default_db_path = project_root / "data" / "mlflow.db"
+    default_db_path.parent.mkdir(parents=True, exist_ok=True)
+    return f"sqlite:///{default_db_path}"
+
+
+def _is_http_uri_reachable(uri: str, timeout: float = 2.0) -> bool:
+    if not uri.startswith(("http://", "https://")):
+        return True
+    base = uri.rstrip("/")
+    for suffix in ("/health", "/"):
+        try:
+            with urllib.request.urlopen(f"{base}{suffix}", timeout=timeout) as resp:
+                if resp.status < 500:
+                    return True
+        except Exception:
+            continue
+    return False
+
+
+def _log_sklearn_model_compat(
+    model: Any,
+    artifact_name: str = "model",
+    input_example: Optional[Any] = None,
+) -> None:
+    if not HAS_MLFLOW:
+        return
+    sig_params = inspect.signature(mlflow.sklearn.log_model).parameters
+    kwargs: Dict[str, Any] = {}
+    if input_example is not None:
+        kwargs["input_example"] = input_example
+    if "name" in sig_params:
+        mlflow.sklearn.log_model(model, name=artifact_name, **kwargs)
+    else:
+        mlflow.sklearn.log_model(model, artifact_path=artifact_name, **kwargs)
 
 ########################################################################################################################
 #
@@ -66,10 +111,15 @@ class MLFlowHandler:
             tracking_uri = os.getenv("MLFLOW_TRACKING_URI")
 
         if tracking_uri is None:
-            project_root = Path(__file__).resolve().parent.parent.parent
-            default_db_path = project_root / "data" / "mlflow.db"
-            default_db_path.parent.mkdir(parents=True, exist_ok=True)
-            tracking_uri = f"sqlite:///{default_db_path}"
+            tracking_uri = _default_sqlite_uri()
+        elif tracking_uri.startswith(("http://", "https://")) and not _is_http_uri_reachable(tracking_uri):
+            fallback_uri = _default_sqlite_uri()
+            logger.warning(
+                "MLflow server at '%s' is unreachable; falling back to local SQLite backend '%s'.",
+                tracking_uri,
+                fallback_uri,
+            )
+            tracking_uri = fallback_uri
 
         self.tracking_uri = tracking_uri
         mlflow.set_tracking_uri(self.tracking_uri)
@@ -90,6 +140,10 @@ class MLFlowHandler:
         if run_name is None:
             run_name = f"run_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
 
+        if not nested and mlflow.active_run() is not None:
+            logger.warning("Closing pre-existing active MLflow run before starting '%s'.", run_name)
+            mlflow.end_run()
+
         with mlflow.start_run(run_name=run_name, tags=tags, nested=nested) as run:
             yield run
 
@@ -104,22 +158,25 @@ class MLFlowHandler:
         mlflow.log_params(sanitized)
 
     def log_metrics(self, metrics: Dict[str, float], step: Optional[int] = None) -> None:
-        """Log a dictionary of numeric metrics."""
+        """Log a dictionary of finite numeric metrics."""
         if not self.enabled or not metrics:
             return
-        numeric_metrics = {
-            str(k): float(v)
-            for k, v in metrics.items()
-            if v is not None
-        }
+        numeric_metrics = {}
+        for k, v in metrics.items():
+            if v is not None:
+                val = float(v)
+                if math.isfinite(val):
+                    numeric_metrics[str(k)] = val
         if numeric_metrics:
             mlflow.log_metrics(numeric_metrics, step=step)
 
     def log_metric(self, key: str, value: float, step: Optional[int] = None) -> None:
-        """Log a single numeric metric."""
+        """Log a single finite numeric metric."""
         if not self.enabled or value is None:
             return
-        mlflow.log_metric(str(key), float(value), step=step)
+        val = float(value)
+        if math.isfinite(val):
+            mlflow.log_metric(str(key), val, step=step)
 
     def set_tags(self, tags: Dict[str, Any]) -> None:
         """Set multiple tags on the active MLflow run."""
@@ -154,7 +211,7 @@ class MLFlowHandler:
         """Log a scikit-learn compatible model to the active MLflow run."""
         if not self.enabled:
             return
-        mlflow.sklearn.log_model(model, artifact_path, input_example=input_example)
+        _log_sklearn_model_compat(model, artifact_name=artifact_path, input_example=input_example)
 
     def end_run(self) -> None:
         """End the current active MLflow run, if any."""
@@ -210,12 +267,17 @@ def has_active_run() -> bool:
 
 def log_active_metrics(metrics: Dict[str, float], step: Optional[int] = None) -> None:
     """
-    Convenience helper to log metrics to whatever MLflow run is currently active,
+    Convenience helper to log finite metrics to whatever MLflow run is currently active,
     without requiring an explicit MLFlowHandler reference.
     """
     if not HAS_MLFLOW or mlflow.active_run() is None:
         return
-    numeric_metrics = {str(k): float(v) for k, v in metrics.items() if v is not None}
+    numeric_metrics: Dict[str, float] = {}
+    for k, v in metrics.items():
+        if v is not None:
+            val = float(v)
+            if math.isfinite(val):
+                numeric_metrics[str(k)] = val
     if numeric_metrics:
         mlflow.log_metrics(numeric_metrics, step=step)
 
@@ -234,3 +296,42 @@ def log_active_artifact(local_path: str, artifact_path: Optional[str] = None) ->
     if not HAS_MLFLOW or mlflow.active_run() is None or not os.path.exists(local_path):
         return
     mlflow.log_artifact(local_path, artifact_path=artifact_path)
+
+
+def log_active_dict(dictionary: Dict[str, Any], artifact_file: str) -> None:
+    """Convenience helper to log a JSON-serializable dictionary to the currently active MLflow run."""
+    if not HAS_MLFLOW or mlflow.active_run() is None:
+        return
+    mlflow.log_dict(dictionary, artifact_file)
+
+
+def log_active_text(text: str, artifact_file: str) -> None:
+    """Convenience helper to log raw text to the currently active MLflow run."""
+    if not HAS_MLFLOW or mlflow.active_run() is None:
+        return
+    mlflow.log_text(text, artifact_file)
+
+
+def log_active_figure(figure: Any, artifact_file: str) -> None:
+    """Convenience helper to log a matplotlib/plotly figure to the currently active MLflow run."""
+    if not HAS_MLFLOW or mlflow.active_run() is None:
+        return
+    mlflow.log_figure(figure, artifact_file)
+
+
+def log_active_model(
+    model: Any,
+    name: str = "regression_model",
+    input_example: Optional[Any] = None,
+) -> None:
+    """Convenience helper to log a scikit-learn model/pipeline to the currently active MLflow run."""
+    if not HAS_MLFLOW or mlflow.active_run() is None:
+        return
+    _log_sklearn_model_compat(model, artifact_name=name, input_example=input_example)
+
+
+def log_active_tags(tags: Dict[str, Any]) -> None:
+    """Convenience helper to set tags on the currently active MLflow run."""
+    if not HAS_MLFLOW or mlflow.active_run() is None or not tags:
+        return
+    mlflow.set_tags({str(k): str(v) for k, v in tags.items()})
