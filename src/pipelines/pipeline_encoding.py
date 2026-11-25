@@ -1,86 +1,248 @@
 """
-Main pipeline for sklean style of enconding for the dataset before going for the training;
+Scikit-learn feature encoding pipeline for EduMetric-KDD.
+Handles pandas nullable dtypes, median/constant imputation, frequency encoding
+for high-cardinality geographic identifiers, and one-hot encoding for low-cardinality
+categorical features.
 """
 ########################################################################################################################
 #
 # LIBRARIES
 #
 ########################################################################################################################
-import pandas as pd
-import numpy as np
 from typing import Optional
 
-from sklearn.pipeline import Pipeline
-from sklearn.impute import SimpleImputer
+import numpy as np
+import pandas as pd
+from sklearn.base import BaseEstimator, TransformerMixin
 from sklearn.compose import ColumnTransformer
-from sklearn.preprocessing import StandardScaler, OneHotEncoder
+from sklearn.impute import SimpleImputer
+from sklearn.pipeline import Pipeline
+from sklearn.preprocessing import OneHotEncoder, StandardScaler
 
 ########################################################################################################################
 #
-# FUNCTION
+# FEATURE GROUPS
 #
 ########################################################################################################################
-def run_enconding_pipeline(
-    columns: list,
-    target_column: Optional[str] = None
+HIGH_CARDINALITY_COLS: list[str] = [
+    "CO_MUNICIPIO",
+    "CO_DISTRITO",
+]
+
+LOW_CARDINALITY_CATEGORICAL_COLS: list[str] = [
+    "CO_REGIAO",
+    "CO_UF",
+    "TP_DEPENDENCIA",
+    "TP_LOCALIZACAO",
+    "TP_LOCALIZACAO_DIFERENCIADA",
+    "TP_RESPONSAVEL_REGULAMENTACAO",
+    "IN_LOCAL_FUNC_PREDIO_ESCOLAR",
+    "TP_OCUPACAO_PREDIO_ESCOLAR",
+    "IN_PREDIO_COMPARTILHADO",
+    "IN_AGUA_POTAVEL",
+    "IN_AGUA_REDE_PUBLICA",
+    "IN_ENERGIA_REDE_PUBLICA",
+    "IN_ESGOTO_REDE_PUBLICA",
+    "IN_LIXO_SERVICO_COLETA",
+    "IN_LABORATORIO_CIENCIAS",
+    "IN_LABORATORIO_INFORMATICA",
+    "IN_QUADRA_ESPORTES",
+    "IN_QUADRA_ESPORTES_COBERTA",
+    "IN_SALA_ATENDIMENTO_ESPECIAL",
+    "IN_INTERNET_APRENDIZAGEM",
+    "TP_REDE_LOCAL",
+    "IN_BANDA_LARGA",
+    "IN_ALIMENTACAO",
+    "IN_EDUCACAO_INDIGENA",
+    "IN_EXAME_SELECAO",
+    "TP_PROPOSTA_PEDAGOGICA",
+    "TP_AEE",
+    "TP_ATIVIDADE_COMPLEMENTAR",
+    "IN_MEDIACAO_PRESENCIAL",
+    "IN_MEDIACAO_SEMIPRESENCIAL",
+    "IN_MEDIACAO_EAD",
+    "IN_EJA",
+    "IN_BIBLIOTECA_OU_LEITURA",
+    "IN_LOCAL_FUNC_PRECARIO",
+]
+
+ALL_CATEGORICAL_COLS: list[str] = HIGH_CARDINALITY_COLS + LOW_CARDINALITY_CATEGORICAL_COLS
+
+NUMERICAL_COLS: list[str] = [
+    "QT_SALAS_UTILIZADAS",
+    "QT_DIAS_LETIVOS",
+    "QT_VINCULOS_ORGAOS",
+    "QT_FONTES_AGUA_ALT",
+    "QT_FONTES_ENERGIA_ALT",
+    "QT_DESCARTE_LIXO_PRECARIO",
+    "QT_TRATAMENTO_LIXO",
+    "QT_INFRA_ADMINISTRATIVA",
+    "QT_INFRA_HIGIENE",
+    "QT_INFRA_ALIMENTACAO",
+    "QT_INFRA_ESPORTE_LAZER",
+    "QT_INFRA_ARTES_CULTURA",
+    "QT_ITENS_ACESSIBILIDADE",
+    "QT_EQUIP_ADMIN",
+    "QT_EQUIP_AUDIOVISUAL_TOTAL",
+    "QT_PC_ALUNO_TOTAL",
+    "QT_MODALIDADES_INTERNET",
+    "QT_PROF_APOIO_OPERACIONAL",
+    "QT_PROF_SUPORTE_ESPECIALIZADO",
+    "QT_PROF_PEDAGOGICO_GESTAO",
+    "QT_MATERIAIS_PEDAGOGICOS",
+    "QT_COTAS_RESERVA",
+    "QT_ORGAOS_COLEGIADOS",
+    "QT_INTEGRACAO_COMUNIDADE",
+    "PROP_SALAS_CLIMATIZADAS",
+    "PROP_SALAS_ACESSIVEIS",
+]
+
+########################################################################################################################
+#
+# CUSTOM TRANSFORMERS
+#
+########################################################################################################################
+class NullableNumericCaster(BaseEstimator, TransformerMixin):
+    """
+    Convert pandas nullable Int64/Float64/boolean columns (which carry pd.NA) into
+    standard IEEE float64 numpy arrays with np.nan so downstream scikit-learn
+    imputers and encoders operate cleanly without pd.NA ambiguity.
+    """
+
+    def fit(self, X, y=None):
+        if hasattr(X, "columns"):
+            self.feature_names_in_ = np.asarray(X.columns, dtype=object)
+            self.n_features_in_ = len(self.feature_names_in_)
+        else:
+            arr = np.asarray(X)
+            self.n_features_in_ = arr.shape[1] if arr.ndim == 2 else 1
+            self.feature_names_in_ = np.asarray(
+                [f"x{i}" for i in range(self.n_features_in_)], dtype=object
+            )
+        return self
+
+    def transform(self, X) -> np.ndarray:
+        df_tmp = X if isinstance(X, pd.DataFrame) else pd.DataFrame(X)
+        out = np.empty((len(df_tmp), df_tmp.shape[1]), dtype=np.float64)
+        for idx in range(df_tmp.shape[1]):
+            col_num = pd.to_numeric(df_tmp.iloc[:, idx], errors="coerce")
+            out[:, idx] = col_num.to_numpy(dtype=np.float64, na_value=np.nan)
+        return out
+
+    def get_feature_names_out(self, input_features=None) -> np.ndarray:
+        if input_features is not None:
+            return np.asarray(input_features, dtype=object)
+        if hasattr(self, "feature_names_in_"):
+            return self.feature_names_in_
+        raise ValueError("NullableNumericCaster must be fitted before calling get_feature_names_out.")
+
+
+class FrequencyEncoder(BaseEstimator, TransformerMixin):
+    """
+    Leak-free normalized frequency encoder for high-cardinality nominal features
+    (e.g., CO_MUNICIPIO, CO_DISTRITO). Maps each category to its empirical frequency
+    in the training fold; unseen or missing values map to 0.0.
+    """
+
+    def fit(self, X, y=None):
+        df_tmp = X if isinstance(X, pd.DataFrame) else pd.DataFrame(X)
+        if hasattr(X, "columns"):
+            self.feature_names_in_ = np.asarray(X.columns, dtype=object)
+        else:
+            self.feature_names_in_ = np.asarray(
+                [f"x{i}" for i in range(df_tmp.shape[1])], dtype=object
+            )
+        self.n_features_in_ = df_tmp.shape[1]
+        self.freq_maps_: list[dict[float, float]] = []
+        for idx in range(df_tmp.shape[1]):
+            series = pd.to_numeric(df_tmp.iloc[:, idx], errors="coerce").dropna()
+            freq_map = series.value_counts(normalize=True).to_dict()
+            self.freq_maps_.append({float(k): float(v) for k, v in freq_map.items()})
+        return self
+
+    def transform(self, X) -> np.ndarray:
+        df_tmp = X if isinstance(X, pd.DataFrame) else pd.DataFrame(X)
+        out = np.zeros((len(df_tmp), df_tmp.shape[1]), dtype=np.float64)
+        for idx, freq_map in enumerate(self.freq_maps_):
+            series = pd.to_numeric(df_tmp.iloc[:, idx], errors="coerce").astype("float64")
+            out[:, idx] = series.map(freq_map).fillna(0.0).to_numpy(dtype=np.float64)
+        return out
+
+    def get_feature_names_out(self, input_features=None) -> np.ndarray:
+        if input_features is not None:
+            return np.asarray(input_features, dtype=object)
+        if hasattr(self, "feature_names_in_"):
+            return self.feature_names_in_
+        raise ValueError("FrequencyEncoder must be fitted before calling get_feature_names_out.")
+
+
+########################################################################################################################
+#
+# PIPELINE BUILDER
+#
+########################################################################################################################
+def run_encoding_pipeline(
+    columns: list[str],
+    target_column: Optional[str] = None,
 ) -> ColumnTransformer:
     """
-    Construct sklearn ColumnTransformer for feature preprocessing and encoding;
-    
-    Creates a preprocessing pipeline with separate processing for numerical and categorical
-    features. Numerical features: median imputation + StandardScaler. Categorical features: constant
-    imputation + OneHotEncoder. Includes MissingIndicator for missing value tracking;
-    
+    Construct a leak-free scikit-learn ColumnTransformer for feature preprocessing and encoding.
+
+    - Numerical features (26): NullableNumericCaster -> SimpleImputer(median) -> StandardScaler.
+    - High-cardinality geographic IDs (CO_MUNICIPIO, CO_DISTRITO):
+      NullableNumericCaster -> FrequencyEncoder -> StandardScaler.
+    - Low-cardinality categorical features (34):
+      NullableNumericCaster -> SimpleImputer(constant=-1) -> OneHotEncoder(sparse_output=False).
+
     Parameters:
-        numerical_cols (list): List of numerical column names to process (default: []);
-        categorical_cols (list): List of categorical column names to process (default: []);
-        missing_indicator_cols (list): List of columns to track missing values (default: ['value']);
-    
+        columns: List of available feature column names in the input DataFrame.
+        target_column: Optional target column name to exclude if present.
+
     Returns:
-        ColumnTransformer: Configured sklearn ColumnTransformer with preprocessing steps;
-            - Numerical pipeline: SimpleImputer(strategy='median') -> StandardScaler();
-            - Categorical pipeline: SimpleImputer(strategy='constant') -> OneHotEncoder();
-            - MissingIndicator: Tracks missing values in specified columns; #TODO;
+        Configured pandas-output ColumnTransformer.
     """
-    # Define columns types;
-    columns_list: type[list] = columns 
-    categorical_cols: list[str] = [
-        'CO_REGIAO', 'CO_UF', 'CO_MUNICIPIO', 'CO_DISTRITO', 'TP_DEPENDENCIA', 'TP_LOCALIZACAO', 
-        'TP_LOCALIZACAO_DIFERENCIADA', 'TP_RESPONSAVEL_REGULAMENTACAO', 'IN_LOCAL_FUNC_PREDIO_ESCOLAR', 
-        'TP_OCUPACAO_PREDIO_ESCOLAR', 'IN_PREDIO_COMPARTILHADO', 'IN_AGUA_POTAVEL', 'IN_AGUA_REDE_PUBLICA',
-        'IN_ENERGIA_REDE_PUBLICA', 'IN_ESGOTO_REDE_PUBLICA', 'IN_LIXO_SERVICO_COLETA', 'IN_LABORATORIO_CIENCIAS',
-        'IN_LABORATORIO_INFORMATICA', 'IN_QUADRA_ESPORTES', 'IN_QUADRA_ESPORTES_COBERTA', 
-        'IN_SALA_ATENDIMENTO_ESPECIAL', 'IN_INTERNET_APRENDIZAGEM', 'TP_REDE_LOCAL', 'IN_BANDA_LARGA', 'IN_ALIMENTACAO', 
-        'IN_EDUCACAO_INDIGENA', 'IN_EXAME_SELECAO', 'TP_PROPOSTA_PEDAGOGICA', 'TP_AEE', 'TP_ATIVIDADE_COMPLEMENTAR', 
-        'IN_MEDIACAO_PRESENCIAL', 'IN_MEDIACAO_SEMIPRESENCIAL', 'IN_MEDIACAO_EAD', 'IN_EJA', 'IN_BIBLIOTECA_OU_LEITURA',
-        'IN_LOCAL_FUNC_PRECARIO'
-        ]
-    
-    numerical_cols: list[str] = [
-        'QT_SALAS_UTILIZADAS', 'QT_DIAS_LETIVOS', 'QT_VINCULOS_ORGAOS', 'QT_FONTES_AGUA_ALT', 'QT_FONTES_ENERGIA_ALT', 
-        'QT_DESCARTE_LIXO_PRECARIO', 'QT_TRATAMENTO_LIXO', 'QT_INFRA_ADMINISTRATIVA', 'QT_INFRA_HIGIENE', 
-        'QT_INFRA_ALIMENTACAO', 'QT_INFRA_ESPORTE_LAZER', 'QT_INFRA_ARTES_CULTURA', 'QT_ITENS_ACESSIBILIDADE', 
-        'QT_EQUIP_ADMIN', 'QT_EQUIP_AUDIOVISUAL_TOTAL', 'QT_PC_ALUNO_TOTAL', 'QT_MODALIDADES_INTERNET', 
-        'QT_PROF_APOIO_OPERACIONAL', 'QT_PROF_SUPORTE_ESPECIALIZADO', 'QT_PROF_PEDAGOGICO_GESTAO',
-        'QT_MATERIAIS_PEDAGOGICOS', 'QT_COTAS_RESERVA', 'QT_ORGAOS_COLEGIADOS', 'QT_INTEGRACAO_COMUNIDADE', 
-        'PROP_SALAS_CLIMATIZADAS', 'PROP_SALAS_ACESSIVEIS'
-        ]
+    available = set(columns)
+    if target_column is not None:
+        available.discard(target_column)
 
-    # Define both Pipelines;
-    categorical_pipeline = Pipeline([
-        ("imputer", SimpleImputer(strategy="constant")),
-        ("encoder", OneHotEncoder(sparse_output=False, handle_unknown="ignore")),
-    ])
+    num_cols = [c for c in NUMERICAL_COLS if c in available]
+    high_card_cols = [c for c in HIGH_CARDINALITY_COLS if c in available]
+    low_card_cols = [c for c in LOW_CARDINALITY_CATEGORICAL_COLS if c in available]
 
-    numerical_pipeline = Pipeline([
-        ("imputer", SimpleImputer(strategy="median")),
-        ("scaler", StandardScaler()),
-    ])
+    transformers = []
 
-    # Create ColumnTransformer with the Pipelines;
-    preprocessor = ColumnTransformer([
-        ("numerical", numerical_pipeline, numerical_cols),
-        ("categorical",  categorical_pipeline, categorical_cols),
-        ], remainder="drop", verbose_feature_names_out=False)
+    if num_cols:
+        numerical_pipeline = Pipeline([
+            ("cast", NullableNumericCaster()),
+            ("imputer", SimpleImputer(strategy="median")),
+            ("scaler", StandardScaler()),
+        ])
+        transformers.append(("numerical", numerical_pipeline, num_cols))
+
+    if high_card_cols:
+        high_card_pipeline = Pipeline([
+            ("cast", NullableNumericCaster()),
+            ("freq_encoder", FrequencyEncoder()),
+            ("scaler", StandardScaler()),
+        ])
+        transformers.append(("high_cardinality", high_card_pipeline, high_card_cols))
+
+    if low_card_cols:
+        categorical_pipeline = Pipeline([
+            ("cast", NullableNumericCaster()),
+            ("imputer", SimpleImputer(strategy="constant", fill_value=-1.0)),
+            ("encoder", OneHotEncoder(sparse_output=False, handle_unknown="ignore")),
+        ])
+        transformers.append(("categorical", categorical_pipeline, low_card_cols))
+
+    preprocessor = ColumnTransformer(
+        transformers=transformers,
+        remainder="drop",
+        verbose_feature_names_out=False,
+    )
     preprocessor.set_output(transform="pandas")
     return preprocessor
+
+
+# Backwards-compatible alias matching existing imports
+run_enconding_pipeline = run_encoding_pipeline
