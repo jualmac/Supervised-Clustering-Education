@@ -10,7 +10,7 @@ alongside hard assignments and fuzzy partition validity indices.
 ########################################################################################################################
 import sys
 from pathlib import Path
-from typing import Optional
+from typing import Dict, Optional
 
 import numpy as np
 from sklearn.base import BaseEstimator, ClusterMixin
@@ -120,6 +120,33 @@ class EMeansClustering(BaseEstimator, ClusterMixin):
 
     def fit_predict(self, X, y=None) -> np.ndarray:
         return self.fit(X, y).labels_
+
+    def reorder_clusters(self, perm: np.ndarray) -> "EMeansClustering":
+        """
+        Permute internal cluster centroids, soft memberships, and hard labels
+        according to an index permutation `perm` (e.g., from Hungarian alignment).
+        """
+        perm_arr = np.asarray(perm, dtype=int)
+        self.cluster_centers_ = self.cluster_centers_[perm_arr]
+        self.memberships_ = self.memberships_[:, perm_arr]
+        self.labels_ = np.argmax(self.memberships_, axis=1)
+        return self
+
+
+def compute_fuzzy_metrics(proba: np.ndarray, prefix: str = "") -> Dict[str, float]:
+    """
+    Compute fuzzy partition validity metrics (FPC, Partition Entropy, and mean
+    maximum cluster membership probability) from a soft assignment matrix.
+    """
+    proba_arr = np.asarray(proba, dtype=np.float64)
+    fpc = float(np.mean(np.sum(proba_arr ** 2, axis=1)))
+    pe = float(-np.mean(np.sum(proba_arr * np.log(np.clip(proba_arr, 1e-12, 1.0)), axis=1)))
+    mean_max = float(np.mean(np.max(proba_arr, axis=1)))
+    return {
+        f"{prefix}fpc": fpc,
+        f"{prefix}partition_entropy": pe,
+        f"{prefix}mean_max_membership": mean_max,
+    }
 
 
 def make_emeans(

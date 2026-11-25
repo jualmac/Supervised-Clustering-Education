@@ -165,9 +165,15 @@ def _parse_args() -> argparse.Namespace:
     )
     parser.add_argument(
         "--clustering-method",
-        default="kmeans",
-        choices=["kmeans", "emeans"],
-        help="Supervised clustering algorithm on SHAP values (default: kmeans).",
+        default="both",
+        choices=["both", "kmeans", "emeans"],
+        help="Supervised clustering algorithm(s) on SHAP values (default: both for K-Means vs. E-Means comparison).",
+    )
+    parser.add_argument(
+        "--primary-clustering",
+        default="auto",
+        choices=["auto", "kmeans", "emeans"],
+        help="Primary clustering partition fed into SkopeRules when --clustering-method=both (default: auto).",
     )
     parser.add_argument(
         "--n-clusters",
@@ -340,6 +346,7 @@ def main() -> None:
             X_domain_train=X_train_dom_aligned,
             X_domain_test=X_test_dom_aligned,
             method=args.clustering_method,
+            primary_method=args.primary_clustering,
             n_clusters=args.n_clusters,
             batch=args.batch,
             random_state=args.random_state,
@@ -394,6 +401,26 @@ def main() -> None:
                 f"DB={cte.get('cluster_test_davies_bouldin_score', float('nan')):.4f}, "
                 f"Eta2={cte.get('cluster_test_target_eta_squared', float('nan')):.4f}, "
                 f"Spread={cte.get('cluster_test_target_cluster_spread', float('nan')):.4f}"
+            )
+        if cluster_results.get("comparison") is not None:
+            comp = cluster_results["comparison"]
+            cm = comp["metrics"]
+            km_t = cluster_results["models"]["kmeans"]["test_metrics"] or cluster_results["models"]["kmeans"]["train_metrics"]
+            em_t = cluster_results["models"]["emeans"]["test_metrics"] or cluster_results["models"]["emeans"]["train_metrics"]
+            sp = comp["eval_split_for_winner"]
+            print(
+                f"Head-to-Head ({sp}): "
+                f"KMeans [Sil={km_t.get(f'kmeans_{sp}_silhouette_score', float('nan')):.4f}, "
+                f"DB={km_t.get(f'kmeans_{sp}_davies_bouldin_score', float('nan')):.4f}, "
+                f"Eta2={km_t.get(f'kmeans_{sp}_target_eta_squared', float('nan')):.4f}] vs. "
+                f"EMeans [Sil={em_t.get(f'emeans_{sp}_silhouette_score', float('nan')):.4f}, "
+                f"DB={em_t.get(f'emeans_{sp}_davies_bouldin_score', float('nan')):.4f}, "
+                f"Eta2={em_t.get(f'emeans_{sp}_target_eta_squared', float('nan')):.4f}, "
+                f"FPC={em_t.get(f'emeans_{sp}_fpc', float('nan')):.4f}] | "
+                f"ARI={cm.get(f'h2h_{sp}_ari', float('nan')):.4f}, "
+                f"NMI={cm.get(f'h2h_{sp}_nmi', float('nan')):.4f}, "
+                f"Agree={cm.get(f'h2h_{sp}_exact_agreement', float('nan')):.2%} | "
+                f"Winner={comp['winners']['overall_winner'].upper()}"
             )
         if rules_results is not None:
             rm = rules_results["metrics"]
