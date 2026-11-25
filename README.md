@@ -103,6 +103,12 @@ EduMetric-KDD/
 │   └── util/
 │       ├── db_handler.py              # DuckDB CRUD wrapper (DBConnection)
 │       └── util.py                    # Logging, GPU/CPU device config, geographic mappings
+├── tests/
+│   ├── conftest.py                    # Isolated DuckDB, Censo/SAEB, and MLflow fixtures
+│   ├── test_etl_and_data.py           # DuckDB CRUD, schema verify, cleaning & GroupShuffleSplit tests
+│   ├── test_imputation_and_encoding.py # Domain imputer & FrequencyEncoder/ColumnTransformer tests
+│   ├── test_models_and_interpretability.py # XGBoost, TreeSHAP, K-Means/E-Means & SkopeRules tests
+│   └── test_end_to_end_pipeline.py    # MLflow fallback & full src/main.py CLI integration test
 ├── requirements.txt                   # Pinned Python dependencies
 ├── docker-compose.yml                 # Docker Compose configuration (placeholder)
 └── LICENSE                            # MIT License
@@ -223,6 +229,14 @@ Launch Jupyter to explore the data analysis and prototyping notebooks:
 
 - [`notebooks/eda.ipynb`](notebooks/eda.ipynb): DuckDB table integrity checks, engineered feature distributions, spatial distribution across Brazilian states, and 2019–2025 temporal trends.
 - [`notebooks/df_modeling.ipynb`](notebooks/df_modeling.ipynb): Development notebook for the Censo + SAEB preprocessing logic consolidated into `src/etl/preprocess.py`.
+
+### 5. Running Unit & Integration Tests
+
+Run the isolated `pytest` suite covering ETL, domain imputation, encoding, XGBoost regression, TreeSHAP, K-Means vs. E-Means clustering, SkopeRules, and full `src/main.py` end-to-end execution:
+
+```bash
+pytest -v
+```
 
 ---
 
