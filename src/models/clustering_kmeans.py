@@ -14,17 +14,12 @@ from typing import Any, Dict, Optional, Sequence, Tuple, Union
 
 import numpy as np
 import pandas as pd
-from scipy.optimize import linear_sum_assignment
 from scipy.stats import f_oneway
 from sklearn.cluster import KMeans, MiniBatchKMeans
 from sklearn.metrics import (
-    adjusted_rand_score,
     calinski_harabasz_score,
-    confusion_matrix,
     davies_bouldin_score,
-    normalized_mutual_info_score,
     silhouette_score,
-    v_measure_score,
 )
 
 # Ensure src/ is importable when executed directly
@@ -32,7 +27,6 @@ _SRC_DIR = str(Path(__file__).resolve().parent.parent)
 if _SRC_DIR not in sys.path:
     sys.path.insert(0, _SRC_DIR)
 
-from models.clustering_emeans import EMeansClustering, make_emeans
 from observability.mlflow_sevice import log_active_metrics
 from util.util import configure_logging
 
@@ -74,12 +68,10 @@ def select_optimal_k(
     random_state: int = 42,
     batch: Optional[int] = None,
     silhouette_sample_size: int = 10000,
-    include_emeans: bool = True,
 ) -> Tuple[int, pd.DataFrame]:
     """
     Sweep candidate cluster counts k and select the optimal k maximizing sampled
-    Silhouette score while recording Calinski-Harabasz, Davies-Bouldin, Inertia,
-    and optional E-Means comparison metrics across k.
+    Silhouette score while recording Calinski-Harabasz, Davies-Bouldin, and Inertia.
     """
     X_arr = np.asarray(X_shap, dtype=np.float64)
     sample_n = min(silhouette_sample_size, len(X_arr))
@@ -105,44 +97,20 @@ def select_optimal_k(
         ch = float(calinski_harabasz_score(X_arr, labels))
         db = float(davies_bouldin_score(X_arr, labels))
         inertia = float(getattr(model, "inertia_", np.nan))
-        rec: Dict[str, float] = {
+        records.append({
             "k": int(k),
             "silhouette": sil,
             "calinski_harabasz": ch,
             "davies_bouldin": db,
             "inertia": inertia,
-        }
-
-        if include_emeans:
-            em_model = make_emeans(n_clusters=k, random_state=random_state)
-            em_labels = em_model.fit_predict(X_arr)
-            if len(np.unique(em_labels)) >= 2:
-                rec["emeans_silhouette"] = float(
-                    silhouette_score(
-                        X_arr,
-                        em_labels,
-                        sample_size=sample_n,
-                        random_state=random_state,
-                    )
-                )
-                rec["emeans_calinski_harabasz"] = float(calinski_harabasz_score(X_arr, em_labels))
-                rec["emeans_davies_bouldin"] = float(davies_bouldin_score(X_arr, em_labels))
-            else:
-                rec["emeans_silhouette"] = float("nan")
-                rec["emeans_calinski_harabasz"] = float("nan")
-                rec["emeans_davies_bouldin"] = float("nan")
-            rec["emeans_inertia"] = float(getattr(em_model, "inertia_", np.nan))
-            rec["emeans_fpc"] = float(getattr(em_model, "fuzzy_partition_coefficient_", np.nan))
-
-        records.append(rec)
+        })
         logger.info(
-            "K-selection k=%d: KMeans sil=%.4f (DB=%.4f)%s",
+            "K-selection k=%d: silhouette=%.4f | calinski_harabasz=%.1f | davies_bouldin=%.4f | inertia=%.1f",
             k,
             sil,
+            ch,
             db,
-            f" | EMeans sil={rec.get('emeans_silhouette', float('nan')):.4f} (FPC={rec.get('emeans_fpc', float('nan')):.3f})"
-            if include_emeans
-            else "",
+            inertia,
         )
 
     if not records:
@@ -151,7 +119,7 @@ def select_optimal_k(
     df_sweep = pd.DataFrame(records)
     best_row = df_sweep.loc[df_sweep["silhouette"].idxmax()]
     best_k = int(best_row["k"])
-    logger.info("Selected optimal k=%d (KMeans silhouette=%.4f).", best_k, best_row["silhouette"])
+    logger.info("Selected optimal k=%d (silhouette=%.4f).", best_k, best_row["silhouette"])
     return best_k, df_sweep
 
 
@@ -278,120 +246,3 @@ def build_cluster_profiles(
         profiles[f"cluster_{cluster_id}"] = entry
 
     return profiles
-
-
-def align_and_compare_clusterings(
-    labels_km_train: np.ndarray,
-    labels_em_train: np.ndarray,
-    em_model: EMeansClustering,
-    labels_km_test: Optional[np.ndarray] = None,
-    X_shap_test: Optional[pd.DataFrame] = None,
-    km_train_metrics: Optional[Dict[str, float]] = None,
-    em_train_metrics: Optional[Dict[str, float]] = None,
-    km_test_metrics: Optional[Dict[str, float]] = None,
-    em_test_metrics: Optional[Dict[str, float]] = None,
-    log_to_mlflow: bool = True,
-) -> Dict[str, Any]:
-    """
-    Align E-Means cluster IDs to K-Means cluster IDs via Hungarian optimal matching,
-    compute cross-partition concordance metrics (ARI, NMI, V-Measure, exact agreement),
-    compute head-to-head metric deltas (E-Means - K-Means), and vote for the overall winner.
-    """
-    n_clusters = int(em_model.n_clusters)
-    cluster_ids = list(range(n_clusters))
-    cm_raw = confusion_matrix(labels_km_train, labels_em_train, labels=cluster_ids)
-    row_ind, col_ind = linear_sum_assignment(-cm_raw)
-    perm = col_ind[np.argsort(row_ind)]
-    em_model.reorder_clusters(perm)
-
-    aligned_em_train = np.asarray(em_model.labels_, dtype=int)
-    aligned_em_test: Optional[np.ndarray] = None
-    if X_shap_test is not None and len(X_shap_test) > 0:
-        aligned_em_test = np.asarray(
-            em_model.predict(np.asarray(X_shap_test, dtype=np.float64)),
-            dtype=int,
-        )
-
-    h2h_metrics: Dict[str, float] = {
-        "h2h_train_ari": float(adjusted_rand_score(labels_km_train, aligned_em_train)),
-        "h2h_train_nmi": float(normalized_mutual_info_score(labels_km_train, aligned_em_train)),
-        "h2h_train_v_measure": float(v_measure_score(labels_km_train, aligned_em_train)),
-        "h2h_train_exact_agreement": float(np.mean(labels_km_train == aligned_em_train)),
-    }
-    train_cm = confusion_matrix(labels_km_train, aligned_em_train, labels=cluster_ids)
-
-    test_cm: Optional[np.ndarray] = None
-    if labels_km_test is not None and aligned_em_test is not None:
-        h2h_metrics.update({
-            "h2h_test_ari": float(adjusted_rand_score(labels_km_test, aligned_em_test)),
-            "h2h_test_nmi": float(normalized_mutual_info_score(labels_km_test, aligned_em_test)),
-            "h2h_test_v_measure": float(v_measure_score(labels_km_test, aligned_em_test)),
-            "h2h_test_exact_agreement": float(np.mean(labels_km_test == aligned_em_test)),
-        })
-        test_cm = confusion_matrix(labels_km_test, aligned_em_test, labels=cluster_ids)
-
-    # Deltas (E-Means minus K-Means)
-    def _add_deltas(km_m: Optional[Dict[str, float]], em_m: Optional[Dict[str, float]], split: str) -> None:
-        if not km_m or not em_m:
-            return
-        metric_pairs = [
-            ("silhouette", "silhouette_score"),
-            ("calinski_harabasz", "calinski_harabasz_score"),
-            ("davies_bouldin", "davies_bouldin_score"),
-            ("target_eta_squared", "target_eta_squared"),
-            ("target_spread", "target_cluster_spread"),
-        ]
-        for short_name, suffix in metric_pairs:
-            k_val = km_m.get(f"kmeans_{split}_{suffix}")
-            e_val = em_m.get(f"emeans_{split}_{suffix}")
-            if k_val is not None and e_val is not None and np.isfinite(k_val) and np.isfinite(e_val):
-                h2h_metrics[f"h2h_delta_{split}_{short_name}"] = float(e_val - k_val)
-
-    _add_deltas(km_train_metrics, em_train_metrics, "train")
-    _add_deltas(km_test_metrics, em_test_metrics, "test")
-
-    # Determine criterion winners using test metrics when available, falling back to train
-    use_test = bool(km_test_metrics and em_test_metrics)
-    eval_split = "test" if use_test else "train"
-    km_eval = km_test_metrics if use_test else (km_train_metrics or {})
-    em_eval = em_test_metrics if use_test else (em_train_metrics or {})
-
-    def _pick(suffix: str, higher_better: bool = True) -> str:
-        k_val = km_eval.get(f"kmeans_{eval_split}_{suffix}")
-        e_val = em_eval.get(f"emeans_{eval_split}_{suffix}")
-        if k_val is None or e_val is None or not (np.isfinite(k_val) and np.isfinite(e_val)):
-            return "kmeans"
-        if higher_better:
-            return "emeans" if e_val > k_val else "kmeans"
-        return "emeans" if e_val < k_val else "kmeans"
-
-    winners = {
-        "winner_silhouette": _pick("silhouette_score", higher_better=True),
-        "winner_calinski_harabasz": _pick("calinski_harabasz_score", higher_better=True),
-        "winner_davies_bouldin": _pick("davies_bouldin_score", higher_better=False),
-        "winner_target_eta_squared": _pick("target_eta_squared", higher_better=True),
-    }
-
-    em_votes = sum(1 for w in winners.values() if w == "emeans")
-    km_votes = sum(1 for w in winners.values() if w == "kmeans")
-    if em_votes > km_votes:
-        overall_winner = "emeans"
-    elif km_votes > em_votes:
-        overall_winner = "kmeans"
-    else:
-        overall_winner = winners["winner_silhouette"]
-    winners["overall_winner"] = overall_winner
-
-    if log_to_mlflow:
-        log_active_metrics(h2h_metrics)
-
-    return {
-        "permutation": perm.tolist(),
-        "aligned_em_train": aligned_em_train,
-        "aligned_em_test": aligned_em_test,
-        "metrics": h2h_metrics,
-        "winners": winners,
-        "eval_split_for_winner": eval_split,
-        "train_contingency_matrix": train_cm.tolist(),
-        "test_contingency_matrix": test_cm.tolist() if test_cm is not None else None,
-    }

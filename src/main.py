@@ -2,7 +2,7 @@
 Main CLI entrypoint for EduMetric-KDD pipelines:
 ETL -> Leak-Free Group Split -> Domain Imputation & Feature Encoding ->
 XGBoost Regression (with GroupKFold CV & optional Optuna tuning) ->
-TreeSHAP Explainability -> Supervised Clustering on SHAP Values ->
+TreeSHAP Explainability -> Supervised K-Means Clustering on SHAP Values ->
 SkopeRules Cluster Rule Extraction -> Comprehensive MLflow Tracking.
 """
 ########################################################################################################################
@@ -44,7 +44,7 @@ from pipelines.pipeline_training import (
 ########################################################################################################################
 def _parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="EduMetric-KDD main CLI entrypoint (ETL, Regression, SHAP, Supervised Clustering, SkopeRules)."
+        description="EduMetric-KDD main CLI entrypoint (ETL, Regression, SHAP, Supervised K-Means Clustering, SkopeRules)."
     )
     parser.add_argument(
         "--db-path",
@@ -164,22 +164,10 @@ def _parse_args() -> argparse.Namespace:
         help="Compute device for XGBoost training (default: CPU).",
     )
     parser.add_argument(
-        "--clustering-method",
-        default="both",
-        choices=["both", "kmeans", "emeans"],
-        help="Supervised clustering algorithm(s) on SHAP values (default: both for K-Means vs. E-Means comparison).",
-    )
-    parser.add_argument(
-        "--primary-clustering",
-        default="auto",
-        choices=["auto", "kmeans", "emeans"],
-        help="Primary clustering partition fed into SkopeRules when --clustering-method=both (default: auto).",
-    )
-    parser.add_argument(
         "--n-clusters",
         type=int,
         default=None,
-        help="Fixed cluster count k (default: auto-select optimal k in [3..7] via Silhouette).",
+        help="Fixed cluster count k for K-Means on SHAP values (default: auto-select in [3..7] via Silhouette).",
     )
     parser.add_argument(
         "--batch",
@@ -229,7 +217,7 @@ def main() -> None:
                     run_name="edumetric_pipeline",
                     tags={
                         "pipeline": "main",
-                        "clustering_method": args.clustering_method,
+                        "clustering_algorithm": "minibatch_kmeans" if (args.batch and args.batch > 0) else "kmeans",
                     },
                 )
         except Exception as e:
@@ -345,8 +333,6 @@ def main() -> None:
             y_test=y_test_aligned,
             X_domain_train=X_train_dom_aligned,
             X_domain_test=X_test_dom_aligned,
-            method=args.clustering_method,
-            primary_method=args.primary_clustering,
             n_clusters=args.n_clusters,
             batch=args.batch,
             random_state=args.random_state,
@@ -389,7 +375,7 @@ def main() -> None:
         ctm = cluster_results["train_metrics"]
         cte = cluster_results["test_metrics"]
         print(
-            f"Clustering ({cluster_results['method']}, k={cluster_results['n_clusters']}): "
+            f"Clustering ({cluster_results['algorithm']}, k={cluster_results['n_clusters']}): "
             f"Train Sil={ctm.get('cluster_train_silhouette_score', float('nan')):.4f}, "
             f"CH={ctm.get('cluster_train_calinski_harabasz_score', float('nan')):.1f}, "
             f"DB={ctm.get('cluster_train_davies_bouldin_score', float('nan')):.4f}, "
@@ -401,26 +387,6 @@ def main() -> None:
                 f"DB={cte.get('cluster_test_davies_bouldin_score', float('nan')):.4f}, "
                 f"Eta2={cte.get('cluster_test_target_eta_squared', float('nan')):.4f}, "
                 f"Spread={cte.get('cluster_test_target_cluster_spread', float('nan')):.4f}"
-            )
-        if cluster_results.get("comparison") is not None:
-            comp = cluster_results["comparison"]
-            cm = comp["metrics"]
-            km_t = cluster_results["models"]["kmeans"]["test_metrics"] or cluster_results["models"]["kmeans"]["train_metrics"]
-            em_t = cluster_results["models"]["emeans"]["test_metrics"] or cluster_results["models"]["emeans"]["train_metrics"]
-            sp = comp["eval_split_for_winner"]
-            print(
-                f"Head-to-Head ({sp}): "
-                f"KMeans [Sil={km_t.get(f'kmeans_{sp}_silhouette_score', float('nan')):.4f}, "
-                f"DB={km_t.get(f'kmeans_{sp}_davies_bouldin_score', float('nan')):.4f}, "
-                f"Eta2={km_t.get(f'kmeans_{sp}_target_eta_squared', float('nan')):.4f}] vs. "
-                f"EMeans [Sil={em_t.get(f'emeans_{sp}_silhouette_score', float('nan')):.4f}, "
-                f"DB={em_t.get(f'emeans_{sp}_davies_bouldin_score', float('nan')):.4f}, "
-                f"Eta2={em_t.get(f'emeans_{sp}_target_eta_squared', float('nan')):.4f}, "
-                f"FPC={em_t.get(f'emeans_{sp}_fpc', float('nan')):.4f}] | "
-                f"ARI={cm.get(f'h2h_{sp}_ari', float('nan')):.4f}, "
-                f"NMI={cm.get(f'h2h_{sp}_nmi', float('nan')):.4f}, "
-                f"Agree={cm.get(f'h2h_{sp}_exact_agreement', float('nan')):.2%} | "
-                f"Winner={comp['winners']['overall_winner'].upper()}"
             )
         if rules_results is not None:
             rm = rules_results["metrics"]

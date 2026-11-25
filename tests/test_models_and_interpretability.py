@@ -1,15 +1,14 @@
 """
 Unit tests for XGBoost regression, GroupKFold CV, Optuna tuning, TreeSHAP coalition
-aggregation, K-Means/E-Means clustering with Hungarian alignment, and SkopeRules.
+aggregation, K-Means/MiniBatchKMeans clustering on SHAP values, and SkopeRules.
 """
 import numpy as np
 import pandas as pd
 
 from interpretability.shap_values import aggregate_shap_to_original_features, make_shap
 from interpretability.skrope_rules import _simplify_conditions, extract_cluster_rules
-from models.clustering_emeans import EMeansClustering, compute_fuzzy_metrics, make_emeans
 from models.clustering_kmeans import (
-    align_and_compare_clusterings,
+    build_cluster_profiles,
     evaluate_clustering,
     make_kmeans,
     select_optimal_k,
@@ -107,27 +106,8 @@ def test_shap_coalition_aggregation_and_additivity(synthetic_modeling_df: pd.Dat
     assert shap_res["metrics"]["shap_additivity_max_error"] < 1e-3
 
 
-def test_kmeans_emeans_and_hungarian_head_to_head(synthetic_modeling_df: pd.DataFrame) -> None:
-    """Verify KMeans, MiniBatchKMeans, EMeans fuzzy indices, Hungarian alignment, and head-to-head."""
-    # Exact permutation recovery unit check for align_and_compare_clusterings
-    rng = np.random.default_rng(7)
-    X_toy = np.vstack([
-        rng.normal(0.0, 0.1, size=(30, 4)),
-        rng.normal(3.0, 0.1, size=(30, 4)),
-        rng.normal(-3.0, 0.1, size=(30, 4)),
-    ])
-    em_toy = EMeansClustering(n_clusters=3, random_state=7).fit(X_toy)
-    perm_labels = np.array([2, 0, 1])[em_toy.labels_]
-    comp_toy = align_and_compare_clusterings(
-        labels_km_train=perm_labels,
-        labels_em_train=em_toy.labels_,
-        em_model=em_toy,
-        log_to_mlflow=False,
-    )
-    assert comp_toy["metrics"]["h2h_train_exact_agreement"] == 1.0
-    assert np.isclose(comp_toy["metrics"]["h2h_train_ari"], 1.0)
-
-    # MiniBatch & full KMeans + EMeans on real SHAP space
+def test_kmeans_clustering_k_selection_and_profiles(synthetic_modeling_df: pd.DataFrame) -> None:
+    """Verify KMeans, MiniBatchKMeans, optimal-k selection, evaluation metrics, and cluster profiles."""
     X_tr, X_te, y_tr, y_te, groups_tr, X_tr_imp, X_te_imp, prep = _prepare_splits(synthetic_modeling_df)
     reg_res = run_regression_pipeline(
         preprocessor=prep,
@@ -147,35 +127,47 @@ def test_kmeans_emeans_and_hungarian_head_to_head(synthetic_modeling_df: pd.Data
     mb = make_kmeans(n_clusters=3, batch=64, random_state=42)
     assert len(np.unique(mb.fit_predict(shap_tr.to_numpy()))) == 3
 
-    em = make_emeans(n_clusters=3, random_state=42).fit(shap_tr.to_numpy())
-    proba = em.predict_proba(shap_te.to_numpy())
-    assert np.allclose(proba.sum(axis=1), 1.0)
-    f_metrics = compute_fuzzy_metrics(proba, prefix="t_")
-    assert 0.3 < f_metrics["t_fpc"] <= 1.0
-    assert f_metrics["t_partition_entropy"] >= 0.0
-
-    best_k, sweep_df = select_optimal_k(shap_tr, k_range=(3, 4), include_emeans=True, random_state=42)
+    best_k, sweep_df = select_optimal_k(shap_tr, k_range=(3, 4), random_state=42)
     assert best_k in (3, 4)
-    assert "emeans_silhouette" in sweep_df.columns
+    assert set(sweep_df.columns) == {"k", "silhouette", "calinski_harabasz", "davies_bouldin", "inertia"}
 
-    cl_both = run_clustering_pipeline(
+    cl_res = run_clustering_pipeline(
         X_shap_train=shap_tr,
         X_shap_test=shap_te,
         y_train=y_tr,
         y_test=y_te,
         X_domain_train=X_tr_imp,
         X_domain_test=X_te_imp,
-        method="both",
-        primary_method="auto",
-        n_clusters=3,
+        n_clusters=None,
+        k_min=3,
+        k_max=4,
         random_state=42,
         log_mlflow=False,
     )
-    assert "kmeans" in cl_both["models"] and "emeans" in cl_both["models"]
-    assert cl_both["comparison"]["winners"]["overall_winner"] in ("kmeans", "emeans")
-    assert 0.0 <= cl_both["comparison"]["metrics"]["h2h_test_exact_agreement"] <= 1.0
-    ev = evaluate_clustering(shap_te, cl_both["labels_test"], y_target=y_te, log_to_mlflow=False)
+    assert cl_res["algorithm"] == "kmeans"
+    assert cl_res["n_clusters"] in (3, 4)
+    assert cl_res["train_metrics"]["cluster_train_silhouette_score"] > 0.0
+    assert cl_res["test_metrics"]["cluster_test_silhouette_score"] > 0.0
+    assert cl_res["test_metrics"]["cluster_test_target_eta_squared"] > 0.1
+
+    profiles = build_cluster_profiles(shap_tr, X_tr_imp, y_tr, cl_res["labels_train"])
+    assert len(profiles) == cl_res["n_clusters"]
+    ev = evaluate_clustering(shap_te, cl_res["labels_test"], y_target=y_te, log_to_mlflow=False)
     assert ev["target_eta_squared"] > 0.1
+
+    # Also check MiniBatchKMeans mode in run_clustering_pipeline
+    cl_mb = run_clustering_pipeline(
+        X_shap_train=shap_tr,
+        X_shap_test=shap_te,
+        y_train=y_tr,
+        y_test=y_te,
+        n_clusters=3,
+        batch=64,
+        random_state=42,
+        log_mlflow=False,
+    )
+    assert cl_mb["algorithm"] == "minibatch_kmeans"
+    assert cl_mb["n_clusters"] == 3
 
 
 def test_skoperules_condition_simplification_and_extraction(synthetic_modeling_df: pd.DataFrame) -> None:
@@ -204,7 +196,6 @@ def test_skoperules_condition_simplification_and_extraction(synthetic_modeling_d
         X_shap_test=shap_te,
         y_train=y_tr,
         y_test=y_te,
-        method="kmeans",
         n_clusters=3,
         random_state=42,
         log_mlflow=False,

@@ -1,6 +1,6 @@
 """
 End-to-end integration tests for MLflow fallback safety and the complete
-`src/main.py` pipeline execution from DuckDB ETL through SkopeRules & MLflow.
+`src/main.py` pipeline execution from DuckDB ETL through K-Means & SkopeRules.
 """
 import math
 import sys
@@ -50,7 +50,7 @@ def test_full_cli_main_end_to_end(
 ) -> None:
     """
     Execute the complete CLI pipeline in src/main.py end-to-end against an isolated
-    DuckDB database and isolated MLflow tracking backend.
+    DuckDB database and isolated MLflow tracking backend (auto-selecting k via Silhouette).
     """
     argv = [
         "src/main.py",
@@ -68,12 +68,6 @@ def test_full_cli_main_end_to_end(
         "2",
         "--cv-splits",
         "3",
-        "--clustering-method",
-        "both",
-        "--primary-clustering",
-        "auto",
-        "--n-clusters",
-        "3",
         "--rule-precision-min",
         "0.5",
         "--rule-recall-min",
@@ -89,7 +83,7 @@ def test_full_cli_main_end_to_end(
     con.close()
     assert row_count == 159
 
-    # 2. Verify MLflow run status, metrics, tags, model, and artifacts
+    # 2. Verify MLflow run status, metrics, params, model, and K-Means-only artifacts
     client = MlflowClient(isolated_mlflow_uri["tracking_uri"])
     exp = client.get_experiment_by_name(isolated_mlflow_uri["experiment_name"])
     assert exp is not None
@@ -114,22 +108,31 @@ def test_full_cli_main_end_to_end(
         "test_pearson_r",
         "shap_train_additivity_max_error",
         "shap_test_additivity_max_error",
-        "kmeans_test_silhouette_score",
-        "emeans_test_silhouette_score",
-        "emeans_test_fpc",
-        "h2h_test_ari",
-        "h2h_test_nmi",
-        "h2h_test_exact_agreement",
+        "cluster_train_silhouette_score",
+        "cluster_train_calinski_harabasz_score",
+        "cluster_train_davies_bouldin_score",
+        "cluster_train_inertia",
+        "cluster_train_normalized_cluster_entropy",
+        "cluster_train_target_eta_squared",
+        "cluster_train_target_anova_f",
+        "cluster_train_target_cluster_spread",
+        "cluster_test_silhouette_score",
+        "cluster_test_calinski_harabasz_score",
+        "cluster_test_davies_bouldin_score",
+        "cluster_test_normalized_cluster_entropy",
+        "cluster_test_target_eta_squared",
+        "cluster_test_target_anova_f",
+        "cluster_test_target_cluster_spread",
         "rules_total_count",
         "rules_train_mean_precision",
     ]
     for metric_key in required_metrics:
         assert metric_key in metrics, f"Missing MLflow metric: {metric_key}"
 
+    assert not any(k.startswith(("emeans_", "h2h_")) for k in metrics)
     assert metrics["shap_train_additivity_max_error"] < 1e-3
     assert metrics["shap_test_additivity_max_error"] < 1e-3
-    assert run.data.tags["clustering_overall_winner"] in ("kmeans", "emeans")
-    assert run.data.tags["clustering_selected_for_rules"] in ("kmeans", "emeans")
+    assert run.data.params["clustering_algorithm"] == "kmeans"
 
     def _list_all_artifacts(run_id: str, path: str = "") -> list[str]:
         found = []
@@ -147,13 +150,15 @@ def test_full_cli_main_end_to_end(
         "shap_train/shap_train_feature_importance.json",
         "shap_train/shap_train_summary_bar.png",
         "shap_train/shap_train_beeswarm.png",
+        "clustering/k_selection_sweep.json",
+        "clustering/k_selection_curve.png",
         "clustering/cluster_profiles.json",
-        "clustering/head_to_head_comparison.json",
-        "clustering/head_to_head_comparison.md",
-        "clustering/head_to_head_comparison.png",
-        "clustering/kmeans_shap_drivers_heatmap.png",
-        "clustering/emeans_shap_drivers_heatmap.png",
+        "clustering/cluster_shap_drivers_heatmap.png",
+        "clustering/cluster_target_boxplots.png",
         "rules/cluster_skope_rules.json",
         "rules/cluster_skope_rules.md",
     ]:
         assert expected_artifact in artifacts, f"Missing MLflow artifact: {expected_artifact}"
+
+    assert "clustering/head_to_head_comparison.json" not in artifacts
+    assert "clustering/emeans_shap_drivers_heatmap.png" not in artifacts

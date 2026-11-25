@@ -41,7 +41,7 @@ flowchart LR
     G --> H["pipeline_encoding.py\nColumnTransformer"]
     H --> I["pipeline_training.py\nXGBoost + GroupKFold / Optuna"]
     I --> J["pipeline_interpretability.py\nTreeSHAP"]
-    J --> K["pipeline_training.py\nSupervised Clustering (K-Means / E-Means)"]
+    J --> K["pipeline_training.py\nSupervised Clustering (K-Means)"]
     K --> L["pipeline_interpretability.py\nSkopeRules Cluster Rules"]
     F -.-> M[("MLflow\ndata/mlflow.db")]
     G -.-> M
@@ -92,8 +92,7 @@ EduMetric-KDD/
 │   │   └── pipeline_interpretability.py # TreeSHAP explainability & SkopeRules cluster extraction
 │   ├── models/
 │   │   ├── regression_xgboost.py      # XGBoost regressor, GroupKFold CV, Optuna tuning & metrics
-│   │   ├── clustering_kmeans.py       # K-Means / MiniBatchKMeans SHAP clustering & evaluation
-│   │   └── clustering_emeans.py       # Entropy-regularized Fuzzy C-Means (E-Means) clustering
+│   │   └── clustering_kmeans.py       # K-Means / MiniBatchKMeans SHAP clustering & evaluation
 │   ├── interpretability/
 │   │   ├── shap_values.py             # TreeSHAP computation & parent-feature coalition aggregation
 │   │   └── skrope_rules.py            # SkopeRules Apriori-style cluster rule extractor
@@ -107,7 +106,7 @@ EduMetric-KDD/
 │   ├── conftest.py                    # Isolated DuckDB, Censo/SAEB, and MLflow fixtures
 │   ├── test_etl_and_data.py           # DuckDB CRUD, schema verify, cleaning & GroupShuffleSplit tests
 │   ├── test_imputation_and_encoding.py # Domain imputer & FrequencyEncoder/ColumnTransformer tests
-│   ├── test_models_and_interpretability.py # XGBoost, TreeSHAP, K-Means/E-Means & SkopeRules tests
+│   ├── test_models_and_interpretability.py # XGBoost, TreeSHAP, K-Means & SkopeRules tests
 │   └── test_end_to_end_pipeline.py    # MLflow fallback & full src/main.py CLI integration test
 ├── requirements.txt                   # Pinned Python dependencies
 ├── docker-compose.yml                 # Docker Compose configuration (placeholder)
@@ -198,8 +197,8 @@ Or invoke the main CLI entrypoint (`src/main.py`):
 # Run full ETL -> XGBoost Regression -> TreeSHAP -> Supervised Clustering -> SkopeRules (logged to MLflow)
 python src/main.py --save-to-db --output-table df_modeling
 
-# Run with Optuna GroupKFold tuning and E-Means soft clustering against a running MLflow server
-python src/main.py --tune --n-trials 15 --clustering-method emeans --mlflow-tracking-uri http://localhost:5000
+# Run with Optuna GroupKFold tuning against a running MLflow server
+python src/main.py --tune --n-trials 15 --mlflow-tracking-uri http://localhost:5000
 
 # Force raw data re-import and disable MLflow tracking
 python src/main.py --import-raw --no-mlflow
@@ -232,7 +231,7 @@ Launch Jupyter to explore the data analysis and prototyping notebooks:
 
 ### 5. Running Unit & Integration Tests
 
-Run the isolated `pytest` suite covering ETL, domain imputation, encoding, XGBoost regression, TreeSHAP, K-Means vs. E-Means clustering, SkopeRules, and full `src/main.py` end-to-end execution:
+Run the isolated `pytest` suite covering ETL, domain imputation, encoding, XGBoost regression, TreeSHAP, K-Means clustering, SkopeRules, and full `src/main.py` end-to-end execution:
 
 ```bash
 pytest -v
@@ -263,7 +262,7 @@ The preprocessing pipeline in `src/etl/preprocess.py` applies the following tran
 7. **Supervised Clustering & Rule Extraction (`src/models/`, `src/interpretability/`)**:
    - Trains `XGBRegressor` evaluated with `GroupKFold` CV and held-out test metrics (`RMSE`, `MSE`, `MAE`, `MedAE`, `MAPE`, `R2`, `Explained Variance`, `Max Error`, `Pearson r`) logged to MLflow.
    - Computes exact `TreeSHAP` values and aggregates One-Hot dummy contributions back to the 62 parent features while preserving Shapley additivity.
-   - Clusters the unscaled SHAP matrix with both `K-Means` and `E-Means` (default `--clustering-method both`), aligns E-Means cluster IDs to K-Means via Hungarian matching, logs head-to-head concordance (`ARI`, `NMI`, `V-Measure`, exact agreement), criterion deltas/winners, and comparison plots/reports to MLflow, and extracts interpretable Apriori-style cluster rules on original domain features using `SkopeRules`.
+   - Clusters the unscaled SHAP matrix with `K-Means` (or `MiniBatchKMeans` via `--batch`), auto-selecting `k` via Silhouette score when unspecified, logs internal and target-coherence cluster metrics and plots to MLflow, and extracts interpretable Apriori-style cluster rules on original domain features using `SkopeRules`.
 
 ---
 
@@ -295,9 +294,7 @@ The preprocessing pipeline in `src/etl/preprocess.py` applies the following tran
 | `--cv-splits` | `5` | Number of `GroupKFold` CV splits for regression evaluation |
 | `--n-jobs` | `-1` | Parallel CPU threads for XGBoost |
 | `--device` | `CPU` | Compute device for XGBoost (`CPU`, `GPU`, `CUDA`) |
-| `--clustering-method` | `both` | Supervised clustering algorithm(s) on SHAP values (`both`, `kmeans`, or `emeans`) |
-| `--primary-clustering` | `auto` | Primary clustering fed to SkopeRules when `--clustering-method=both` (`auto`, `kmeans`, or `emeans`) |
-| `--n-clusters` | `None` | Fixed cluster count `k` (default: auto-select in `[3..7]` via Silhouette) |
+| `--n-clusters` | `None` | Fixed cluster count `k` for K-Means on SHAP values (default: auto-select in `[3..7]` via Silhouette) |
 | `--batch` | `None` | `MiniBatchKMeans` batch size for clustering (default: full `KMeans`) |
 | `--max-shap-samples` | `None` | Optional row cap for TreeSHAP computation per split (default: all rows) |
 | `--skip-rules` | `False` | Skip SkopeRules cluster rule extraction |
@@ -315,7 +312,7 @@ The preprocessing pipeline in `src/etl/preprocess.py` applies the following tran
 - [x] MLflow observability wrapper and MLflow Dockerfile (`src/observability/`)
 - [x] Scikit-learn `ColumnTransformer` encoding & domain imputation pipelines (`src/pipelines/pipeline_encoding.py`, `src/pipelines/pipeline_imputation.py`)
 - [x] XGBoost regression training, Optuna + `GroupKFold` tuning, and evaluation (`src/models/regression_xgboost.py`, `src/pipelines/pipeline_training.py`)
-- [x] Clustering models — K-Means & E-Means (`src/models/clustering_kmeans.py`, `src/models/clustering_emeans.py`)
+- [x] Supervised K-Means / MiniBatchKMeans SHAP clustering (`src/models/clustering_kmeans.py`)
 - [x] Model interpretability — SHAP & SkopeRules (`src/interpretability/`, `src/pipelines/pipeline_interpretability.py`)
 - [ ] Full Docker Compose stack (`docker-compose.yml`, `src/Dockerfile.etl`, `src/Dockerfile.backend`)
 
