@@ -249,7 +249,7 @@ The preprocessing pipeline in `src/etl/preprocess.py` applies the following tran
 7. **Supervised Clustering & Rule Extraction (`src/models/`, `src/interpretability/`)**:
    - Trains `XGBRegressor` evaluated with `GroupKFold` CV and held-out test metrics (`RMSE`, `MSE`, `MAE`, `MedAE`, `MAPE`, `R2`, `Explained Variance`, `Max Error`, `Pearson r`) logged to MLflow.
    - Computes exact `TreeSHAP` values and aggregates One-Hot dummy contributions back to the 62 parent features while preserving Shapley additivity.
-   - Clusters the unscaled SHAP matrix with `K-Means` (or `E-Means`) and extracts interpretable Apriori-style cluster rules on original domain features using `SkopeRules`.
+   - Clusters the unscaled SHAP matrix with both `K-Means` and `E-Means` (default `--clustering-method both`), aligns E-Means cluster IDs to K-Means via Hungarian matching, logs head-to-head concordance (`ARI`, `NMI`, `V-Measure`, exact agreement), criterion deltas/winners, and comparison plots/reports to MLflow, and extracts interpretable Apriori-style cluster rules on original domain features using `SkopeRules`.
 
 ---
 
@@ -281,7 +281,8 @@ The preprocessing pipeline in `src/etl/preprocess.py` applies the following tran
 | `--cv-splits` | `5` | Number of `GroupKFold` CV splits for regression evaluation |
 | `--n-jobs` | `-1` | Parallel CPU threads for XGBoost |
 | `--device` | `CPU` | Compute device for XGBoost (`CPU`, `GPU`, `CUDA`) |
-| `--clustering-method` | `kmeans` | Supervised clustering algorithm on SHAP values (`kmeans` or `emeans`) |
+| `--clustering-method` | `both` | Supervised clustering algorithm(s) on SHAP values (`both`, `kmeans`, or `emeans`) |
+| `--primary-clustering` | `auto` | Primary clustering fed to SkopeRules when `--clustering-method=both` (`auto`, `kmeans`, or `emeans`) |
 | `--n-clusters` | `None` | Fixed cluster count `k` (default: auto-select in `[3..7]` via Silhouette) |
 | `--batch` | `None` | `MiniBatchKMeans` batch size for clustering (default: full `KMeans`) |
 | `--max-shap-samples` | `None` | Optional row cap for TreeSHAP computation per split (default: all rows) |
