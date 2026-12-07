@@ -403,6 +403,7 @@ The preprocessing pipeline in `src/edumetric_kdd/etl/preprocess.py` applies the 
 
 The `docs/` directory contains the academic manuscript drafts of the article that this project will become. This
 includes earlier versions with different objectives.
+
 ---
 
 ## AI Disclosure
@@ -412,6 +413,7 @@ architecture of new features, documentation, textual review and general cleaning
 used as support, not substituting the learning objectives of the course.
 
 **Models used:** Gemini 4 Hydrogen, Neon and Carbon (General Chat and coding) and qwen2.5-coder:7b (Autocomplete);
+
 ---
 
 ## License
