@@ -41,6 +41,7 @@ services:
       MLFLOW_TRACKING_URI: ${MLFLOW_TRACKING_URI:-http://mlflow:5000}
       MLFLOW_EXPERIMENT_NAME: ${MLFLOW_EXPERIMENT_NAME:-edumetric}
       MLFLOW_DISABLE_AGENT_HINT: "1"
+      GIT_PYTHON_REFRESH: quiet
     volumes:
       - ./data:/app/data
       - ./logs:/app/logs
@@ -62,6 +63,7 @@ services:
       MLFLOW_TRACKING_URI: ${MLFLOW_TRACKING_URI:-http://mlflow:5000}
       MLFLOW_EXPERIMENT_NAME: ${MLFLOW_EXPERIMENT_NAME:-edumetric}
       MLFLOW_DISABLE_AGENT_HINT: "1"
+      GIT_PYTHON_REFRESH: quiet
       MPLBACKEND: Agg
     volumes:
       - ./data:/app/data
