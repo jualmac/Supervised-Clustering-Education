@@ -15,13 +15,8 @@ from typing import Dict, Optional
 
 import duckdb
 
-# Ensure src/ is importable when executed directly as a script
-_SRC_DIR = str(Path(__file__).resolve().parent.parent)
-if _SRC_DIR not in sys.path:
-    sys.path.insert(0, _SRC_DIR)
-
-from observability.mlflow_sevice import log_active_metrics, log_active_params
-from util.util import configure_logging
+from edumetric_kdd.observability.mlflow_sevice import log_active_metrics, log_active_params
+from edumetric_kdd.util.util import configure_logging
 
 logger = configure_logging(__name__)
 
@@ -181,9 +176,9 @@ def build_database(
     Returns:
         Summary dictionary with imported/aggregated counts and metadata.
     """
-    from etl.aggregate_censo import aggregate_censo_tables
-    from etl.data_io import import_censo_csvs, import_saeb_xlsx
-    from etl.verify_columns import verify_censo_columns
+    from edumetric_kdd.etl.aggregate_censo import aggregate_censo_tables
+    from edumetric_kdd.etl.data_io import import_censo_csvs, import_saeb_xlsx
+    from edumetric_kdd.etl.verify_columns import verify_censo_columns
 
     summary: Dict[str, object] = {
         "db_path": db_path,

@@ -6,14 +6,14 @@ import numpy as np
 import pandas as pd
 from sklearn.base import clone
 
-from pipelines.pipeline_data import run_train_test_split
-from pipelines.pipeline_encoding import (
+from edumetric_kdd.pipelines.pipeline_data import run_train_test_split
+from edumetric_kdd.pipelines.pipeline_encoding import (
     FrequencyEncoder,
     NullableNumericCaster,
     run_encoding_pipeline,
     run_enconding_pipeline,
 )
-from pipelines.pipeline_imputation import run_feature_imputation, sanitize_nullable_dtypes
+from edumetric_kdd.pipelines.pipeline_imputation import run_feature_imputation, sanitize_nullable_dtypes
 
 
 def test_nullable_dtype_sanitization_and_domain_imputer(synthetic_modeling_df: pd.DataFrame) -> None:

@@ -25,33 +25,28 @@ from sklearn.dummy import DummyRegressor
 from sklearn.feature_selection import SelectKBest, f_regression
 from sklearn.pipeline import Pipeline
 
-# Ensure src/ is importable when executed directly
-_SRC_DIR = str(Path(__file__).resolve().parent.parent)
-if _SRC_DIR not in sys.path:
-    sys.path.insert(0, _SRC_DIR)
-
-from models.clustering_kmeans import (
+from edumetric_kdd.models.clustering_kmeans import (
     build_cluster_profiles,
     evaluate_clustering,
     make_kmeans,
     select_optimal_k,
 )
-from models.regression_xgboost import (
+from edumetric_kdd.models.regression_xgboost import (
     _predict_pipeline_safe,
     cross_validate_regressor,
     evaluate_regression,
     make_regressor,
     tune_regressor,
 )
-from observability.mlflow_sevice import (
+from edumetric_kdd.observability.mlflow_sevice import (
     log_active_dict,
     log_active_figure,
     log_active_metrics,
     log_active_model,
     log_active_params,
 )
-from pipelines.pipeline_imputation import sanitize_nullable_dtypes
-from util.util import configure_logging
+from edumetric_kdd.pipelines.pipeline_imputation import sanitize_nullable_dtypes
+from edumetric_kdd.util.util import configure_logging
 
 logger = configure_logging(__name__)
 

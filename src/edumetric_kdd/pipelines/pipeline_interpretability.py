@@ -16,14 +16,9 @@ import numpy as np
 import pandas as pd
 from sklearn.pipeline import Pipeline
 
-# Ensure src/ is importable when executed directly
-_SRC_DIR = str(Path(__file__).resolve().parent.parent)
-if _SRC_DIR not in sys.path:
-    sys.path.insert(0, _SRC_DIR)
-
-from interpretability.shap_values import make_shap
-from interpretability.skrope_rules import extract_cluster_rules
-from util.util import configure_logging
+from edumetric_kdd.interpretability.shap_values import make_shap
+from edumetric_kdd.interpretability.skrope_rules import extract_cluster_rules
+from edumetric_kdd.util.util import configure_logging
 
 logger = configure_logging(__name__)
 

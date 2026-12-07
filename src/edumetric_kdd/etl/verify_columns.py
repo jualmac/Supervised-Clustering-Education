@@ -18,13 +18,8 @@ from typing import Dict, List, Set, Tuple
 
 import duckdb
 
-# Ensure src/ is importable when executed directly as a script
-_SRC_DIR = str(Path(__file__).resolve().parent.parent)
-if _SRC_DIR not in sys.path:
-    sys.path.insert(0, _SRC_DIR)
-
-from observability.mlflow_sevice import log_active_artifact
-from util.util import configure_logging
+from edumetric_kdd.observability.mlflow_sevice import log_active_artifact
+from edumetric_kdd.util.util import configure_logging
 
 logger = configure_logging(__name__, log_file="logs/column_differences.log")
 

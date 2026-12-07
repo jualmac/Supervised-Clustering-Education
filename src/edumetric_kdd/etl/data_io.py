@@ -21,14 +21,9 @@ from typing import Dict, List, Optional, Sequence, Union
 import duckdb
 import pandas as pd
 
-# Ensure src/ is importable when executed directly as a script
-_SRC_DIR = str(Path(__file__).resolve().parent.parent)
-if _SRC_DIR not in sys.path:
-    sys.path.insert(0, _SRC_DIR)
-
-from etl.db_make import create_duckdb_database
-from util.db_handler import DBConnection
-from util.util import configure_logging
+from edumetric_kdd.etl.db_make import create_duckdb_database
+from edumetric_kdd.util.db_handler import DBConnection
+from edumetric_kdd.util.util import configure_logging
 
 logger = configure_logging(__name__)
 

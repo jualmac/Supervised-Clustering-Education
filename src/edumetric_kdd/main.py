@@ -18,21 +18,16 @@ from pathlib import Path
 import pandas as pd
 from sklearn.compose import ColumnTransformer
 
-# Ensure src/ is importable regardless of working directory
-_SRC_DIR = str(Path(__file__).resolve().parent)
-if _SRC_DIR not in sys.path:
-    sys.path.insert(0, _SRC_DIR)
-
 # Pipelines & Observability
-from observability.mlflow_sevice import MLFlowHandler
-from pipelines.pipeline_data import run_data_pipeline, run_train_test_split
-from pipelines.pipeline_encoding import run_encoding_pipeline
-from pipelines.pipeline_imputation import run_feature_imputation
-from pipelines.pipeline_interpretability import (
+from edumetric_kdd.observability.mlflow_sevice import MLFlowHandler
+from edumetric_kdd.pipelines.pipeline_data import run_data_pipeline, run_train_test_split
+from edumetric_kdd.pipelines.pipeline_encoding import run_encoding_pipeline
+from edumetric_kdd.pipelines.pipeline_imputation import run_feature_imputation
+from edumetric_kdd.pipelines.pipeline_interpretability import (
     run_interpretability_pipeline,
     run_skrope_pipeline,
 )
-from pipelines.pipeline_training import (
+from edumetric_kdd.pipelines.pipeline_training import (
     run_clustering_pipeline,
     run_regression_pipeline,
 )

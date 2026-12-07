@@ -9,11 +9,11 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from etl.aggregate_censo import aggregate_censo_tables
-from etl.preprocess import SELECTED_CENSO_COLUMNS, preprocess_modeling_data
-from etl.verify_columns import verify_censo_columns
-from pipelines.pipeline_data import run_data_pipeline, run_train_test_split
-from util.db_handler import DBConnection
+from edumetric_kdd.etl.aggregate_censo import aggregate_censo_tables
+from edumetric_kdd.etl.preprocess import SELECTED_CENSO_COLUMNS, preprocess_modeling_data
+from edumetric_kdd.etl.verify_columns import verify_censo_columns
+from edumetric_kdd.pipelines.pipeline_data import run_data_pipeline, run_train_test_split
+from edumetric_kdd.util.db_handler import DBConnection
 
 
 def test_db_connection_crud(tmp_path: Path) -> None:

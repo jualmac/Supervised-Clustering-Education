@@ -15,13 +15,8 @@ from typing import Dict, List, Set
 
 import duckdb
 
-# Ensure src/ is importable when executed directly as a script
-_SRC_DIR = str(Path(__file__).resolve().parent.parent)
-if _SRC_DIR not in sys.path:
-    sys.path.insert(0, _SRC_DIR)
-
-from etl.verify_columns import get_censo_table_columns
-from util.util import configure_logging
+from edumetric_kdd.etl.verify_columns import get_censo_table_columns
+from edumetric_kdd.util.util import configure_logging
 
 logger = configure_logging(__name__, log_file="logs/aggregation.log")
 

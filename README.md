@@ -369,6 +369,7 @@ includes earlier versions with different objectives.
 ---
 
 ## AI Disclosure
+
 Part of this work was carried out with the help of AI Tools. In particular, in debugging code, implementing the
 architecture of new features, documentation, textual review and general cleaning. In all its instances, these tools were
 used as support, not substituting the learning objectives of the course.

@@ -10,9 +10,9 @@ import duckdb
 import mlflow
 from mlflow.tracking import MlflowClient
 
-import main as main_cli
-import observability.mlflow_sevice as mlflow_service
-from observability.mlflow_sevice import MLFlowHandler
+import edumetric_kdd.main as main_cli
+import edumetric_kdd.observability.mlflow_sevice as mlflow_service
+from edumetric_kdd.observability.mlflow_sevice import MLFlowHandler
 
 
 def test_mlflow_handler_unreachable_http_fallback(tmp_path: Path, monkeypatch) -> None:

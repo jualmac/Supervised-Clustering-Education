@@ -23,18 +23,13 @@ import shap
 import xgboost as xgb
 from sklearn.pipeline import Pipeline
 
-# Ensure src/ is importable when executed directly
-_SRC_DIR = str(Path(__file__).resolve().parent.parent)
-if _SRC_DIR not in sys.path:
-    sys.path.insert(0, _SRC_DIR)
-
-from observability.mlflow_sevice import (
+from edumetric_kdd.observability.mlflow_sevice import (
     log_active_dict,
     log_active_figure,
     log_active_metrics,
 )
-from pipelines.pipeline_encoding import LOW_CARDINALITY_CATEGORICAL_COLS
-from util.util import configure_logging
+from edumetric_kdd.pipelines.pipeline_encoding import LOW_CARDINALITY_CATEGORICAL_COLS
+from edumetric_kdd.util.util import configure_logging
 
 logger = configure_logging(__name__)
 

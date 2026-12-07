@@ -18,11 +18,6 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, Iterator, Optional
 
-# Ensure src/ is importable when executed directly
-_SRC_DIR = str(Path(__file__).resolve().parent.parent)
-if _SRC_DIR not in sys.path:
-    sys.path.insert(0, _SRC_DIR)
-
 try:
     import mlflow
     import mlflow.sklearn
@@ -32,7 +27,7 @@ except ImportError:
     mlflow = None  # type: ignore[assignment]
     HAS_MLFLOW = False
 
-from util.util import configure_logging
+from edumetric_kdd.util.util import configure_logging
 
 logger = configure_logging(__name__)
 

@@ -15,13 +15,8 @@ from typing import Dict, List, Optional, Tuple
 import numpy as np
 import pandas as pd
 
-# Ensure src/ is importable when executed directly
-_SRC_DIR = str(Path(__file__).resolve().parent.parent)
-if _SRC_DIR not in sys.path:
-    sys.path.insert(0, _SRC_DIR)
-
-from observability.mlflow_sevice import log_active_metrics
-from util.util import configure_logging
+from edumetric_kdd.observability.mlflow_sevice import log_active_metrics
+from edumetric_kdd.util.util import configure_logging
 
 logger = configure_logging(__name__)
 

@@ -18,17 +18,12 @@ import numpy as np
 import pandas as pd
 import pytest
 
-PROJECT_ROOT = Path(__file__).resolve().parent.parent
-SRC_DIR = PROJECT_ROOT / "src"
-if str(SRC_DIR) not in sys.path:
-    sys.path.insert(0, str(SRC_DIR))
-
-from etl.aggregate_censo import aggregate_censo_tables
-from etl.data_io import import_censo_csvs
-from etl.db_make import create_duckdb_database
-from etl.preprocess import COLS_TRATAMENTO_LIXO, SELECTED_CENSO_COLUMNS
-from pipelines.pipeline_encoding import ALL_CATEGORICAL_COLS
-from util.db_handler import DBConnection
+from edumetric_kdd.etl.aggregate_censo import aggregate_censo_tables
+from edumetric_kdd.etl.data_io import import_censo_csvs
+from edumetric_kdd.etl.db_make import create_duckdb_database
+from edumetric_kdd.etl.preprocess import COLS_TRATAMENTO_LIXO, SELECTED_CENSO_COLUMNS
+from edumetric_kdd.pipelines.pipeline_encoding import ALL_CATEGORICAL_COLS
+from edumetric_kdd.util.db_handler import DBConnection
 
 
 def _build_raw_censo_row(

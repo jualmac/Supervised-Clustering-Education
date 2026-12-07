@@ -19,26 +19,21 @@ from typing import Optional, Sequence, Tuple, Union
 import pandas as pd
 from sklearn.model_selection import GroupShuffleSplit
 
-# Ensure src/ is importable when executed directly
-_SRC_DIR = str(Path(__file__).resolve().parent.parent)
-if _SRC_DIR not in sys.path:
-    sys.path.insert(0, _SRC_DIR)
-
-from etl.data_io import load_censo_consolidado, load_saeb, save_dataframe_to_db
-from etl.db_make import build_database, ensure_duckdb_exists, table_exists
-from etl.preprocess import (
+from edumetric_kdd.etl.data_io import load_censo_consolidado, load_saeb, save_dataframe_to_db
+from edumetric_kdd.etl.db_make import build_database, ensure_duckdb_exists, table_exists
+from edumetric_kdd.etl.preprocess import (
     CENSO_MODELING_YEARS,
     SAEB_MERGE_COLUMNS,
     preprocess_modeling_data,
 )
-from observability.mlflow_sevice import (
+from edumetric_kdd.observability.mlflow_sevice import (
     MLFlowHandler,
     has_active_run,
     log_active_metrics,
     log_active_params,
 )
-from util.db_handler import DBConnection
-from util.util import configure_logging
+from edumetric_kdd.util.db_handler import DBConnection
+from edumetric_kdd.util.util import configure_logging
 
 logger = configure_logging(__name__)
 

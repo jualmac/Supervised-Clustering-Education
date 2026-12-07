@@ -31,17 +31,12 @@ from sklearn.model_selection import GroupKFold
 from sklearn.pipeline import Pipeline
 from xgboost import XGBRegressor
 
-# Ensure src/ is importable when executed directly
-_SRC_DIR = str(Path(__file__).resolve().parent.parent)
-if _SRC_DIR not in sys.path:
-    sys.path.insert(0, _SRC_DIR)
-
-from observability.mlflow_sevice import (
+from edumetric_kdd.observability.mlflow_sevice import (
     log_active_dict,
     log_active_metrics,
     log_active_params,
 )
-from util.util import configure_logging, get_device_config
+from edumetric_kdd.util.util import configure_logging, get_device_config
 
 logger = configure_logging(__name__)
 

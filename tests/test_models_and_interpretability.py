@@ -5,19 +5,19 @@ aggregation, K-Means/MiniBatchKMeans clustering on SHAP values, and SkopeRules.
 import numpy as np
 import pandas as pd
 
-from interpretability.shap_values import aggregate_shap_to_original_features, make_shap
-from interpretability.skrope_rules import _simplify_conditions, extract_cluster_rules
-from models.clustering_kmeans import (
+from edumetric_kdd.interpretability.shap_values import aggregate_shap_to_original_features, make_shap
+from edumetric_kdd.interpretability.skrope_rules import _simplify_conditions, extract_cluster_rules
+from edumetric_kdd.models.clustering_kmeans import (
     build_cluster_profiles,
     evaluate_clustering,
     make_kmeans,
     select_optimal_k,
 )
-from models.regression_xgboost import evaluate_regression
-from pipelines.pipeline_data import run_train_test_split
-from pipelines.pipeline_encoding import run_encoding_pipeline
-from pipelines.pipeline_imputation import run_feature_imputation
-from pipelines.pipeline_training import run_clustering_pipeline, run_regression_pipeline
+from edumetric_kdd.models.regression_xgboost import evaluate_regression
+from edumetric_kdd.pipelines.pipeline_data import run_train_test_split
+from edumetric_kdd.pipelines.pipeline_encoding import run_encoding_pipeline
+from edumetric_kdd.pipelines.pipeline_imputation import run_feature_imputation
+from edumetric_kdd.pipelines.pipeline_training import run_clustering_pipeline, run_regression_pipeline
 
 
 def _prepare_splits(synthetic_modeling_df: pd.DataFrame):
