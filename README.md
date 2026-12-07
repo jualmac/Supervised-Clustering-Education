@@ -1,10 +1,15 @@
 # EduMetric-KDD
 
-**Knowledge Discovery in Databases (KDD) and Machine Learning pipeline for analyzing Brazilian public basic education infrastructure and academic performance.**
+**Knowledge Discovery in Databases (KDD) and Machine Learning pipeline for analyzing Brazilian public basic education
+infrastructure and academic performance.**
 
-EduMetric-KDD ingests multi-year national microdata from **INEP's Censo Escolar** (2015–2025) and **SAEB/IDEB** school-level evaluations into an embedded **DuckDB** analytical database, applies domain-specific cleaning and feature engineering, and prepares leak-free datasets for predictive modeling, clustering, and interpretability tracked with **MLflow**.
+EduMetric-KDD ingests multi-year national microdata from **INEP's Censo Escolar** (2015–2025) and **SAEB/IDEB**
+school-level evaluations into an embedded **DuckDB** analytical database, applies domain-specific cleaning and feature
+engineering, and prepares leak-free datasets for predictive modeling, clustering, and interpretability tracked with
+**MLflow**.
 
-Developed at the **Institute of Informatics, Federal University of Rio Grande do Sul (UFRGS)**, the project also accompanies research on the **Indicator of School Trajectory (IST)**—a composite indicator designed to support evidence-based public education planning under Brazil's Multi-Year Plan (*Plano Plurianual — PPA*).
+Developed at the **Institute of Informatics, Federal University of Rio Grande do Sul (UFRGS)** for the CMP259: Knowledge
+Discovery in Databases (KDD) ministered by Profa. Karin Becker in the 2026/2 semester.
 
 ---
 
@@ -53,11 +58,22 @@ flowchart LR
 
 ### Core Capabilities
 
-- **Automated DuckDB Ingestion (`src/etl/`)**: Imports raw Latin-1 `;`-delimited Censo Escolar CSVs into yearly tables (`censo_<year>`), streams large INEP SAEB/IDEB `.xlsx` workbooks directly via `zipfile` + `ElementTree.iterparse` into a longitudinal `saeb` table, verifies schema drift across years, and consolidates common columns into `censo_consolidado`.
-- **Domain-Specific Preprocessing (`src/etl/preprocess.py`)**: Filters for active, regular, regulated public schools present across all modeling years, handles INEP sentinel values, aligns 2022 census records as a 2021 proxy for the COVID-19 pandemic gap, computes school-year duration, and aggregates raw binary/count flags into 22 structured count features plus proportion and composite indicators.
-- **Leak-Free Longitudinal Splitting (`src/pipelines/pipeline_data.py`)**: Drops non-target SAEB metrics to avoid target leakage and uses `GroupShuffleSplit` grouped by school ID (`CO_ENTIDADE`) so the same school never appears in both train and test sets across different years.
-- **Scikit-Learn Preprocessing (`src/pipelines/pipeline_encoding.py`)**: Provides a pandas-output `ColumnTransformer` with median imputation + `StandardScaler` for numerical features and constant imputation + `OneHotEncoder` for categorical features.
-- **Experiment Observability (`src/observability/`)**: Wraps MLflow tracking (`MLFlowHandler`) with automatic fallback to a local SQLite backend (`data/mlflow.db`) or a containerized MLflow server (`src/observability/Dockerfile.mlflow`).
+- **Automated DuckDB Ingestion (`src/etl/`)**: Imports raw Latin-1 `;`-delimited Censo Escolar CSVs into yearly tables
+  (`censo_<year>`), streams large INEP SAEB/IDEB `.xlsx` workbooks directly via `zipfile` + `ElementTree.iterparse` into
+  a longitudinal `saeb` table, verifies schema drift across years, and consolidates common columns into
+  `censo_consolidado`.
+- **Domain-Specific Preprocessing (`src/etl/preprocess.py`)**: Filters for active, regular, regulated public schools
+  present across all modeling years, handles INEP sentinel values, aligns 2022 census records as a 2021 proxy for the
+  COVID-19 pandemic gap, computes school-year duration, and aggregates raw binary/count flags into 22 structured count
+  features plus proportion and composite indicators.
+- **Leak-Free Longitudinal Splitting (`src/pipelines/pipeline_data.py`)**: Drops non-target SAEB metrics to avoid target
+  leakage and uses `GroupShuffleSplit` grouped by school ID (`CO_ENTIDADE`) so the same school never appears in both
+  train and test sets across different years.
+- **Scikit-Learn Preprocessing (`src/pipelines/pipeline_encoding.py`)**: Provides a pandas-output `ColumnTransformer`
+  with median imputation + `StandardScaler` for numerical features and constant imputation + `OneHotEncoder` for
+  categorical features.
+- **Experiment Observability (`src/observability/`)**: Wraps MLflow tracking (`MLFlowHandler`) with automatic fallback
+  to a local SQLite backend (`data/mlflow.db`) or a containerized MLflow server (`src/observability/Dockerfile.mlflow`).
 
 ---
 
@@ -117,14 +133,17 @@ EduMetric-KDD/
 
 ## Data Sources
 
-The pipeline integrates official public education datasets published by **INEP (Instituto Nacional de Estudos e Pesquisas Educacionais Anísio Teixeira)**:
+The pipeline integrates official public education datasets published by **INEP (Instituto Nacional de Estudos e
+Pesquisas Educacionais Anísio Teixeira)**:
 
 1. **Censo Escolar da Educação Básica (2015–2025)**
    - Expected path: `data/Censo Escolar/Censo_<year>.csv` (semicolon-delimited, `latin-1` encoding).
    - Default modeling years queried from `censo_consolidado`: `2019`, `2022` (remapped to `2021`), `2023`, and `2025`.
 2. **SAEB / IDEB — Anos Finais por Escola**
    - Expected path: `data/IDEB/divulgacao_anos_finais_escolas_2025/divulgacao_anos_finais_escolas_2025.xlsx`.
-   - Parsed from wide year-suffixed columns into a longitudinal `(CO_ENTIDADE, NU_ANO_CENSO)` table containing `VL_NOTA_MEDIA` (default regression target), `VL_NOTA_MATEMATICA`, `VL_NOTA_PORTUGUES`, `VL_INDICADOR_REND`, `VL_OBSERVADO`, `VL_PROJECAO`, and approval rates.
+   - Parsed from wide year-suffixed columns into a longitudinal `(CO_ENTIDADE, NU_ANO_CENSO)` table containing
+     `VL_NOTA_MEDIA` (default regression target), `VL_NOTA_MATEMATICA`, `VL_NOTA_PORTUGUES`, `VL_INDICADOR_REND`,
+     `VL_OBSERVADO`, `VL_PROJECAO`, and approval rates.
 3. **Auxiliary Assets**
    - `data/brazil-states.geojson`: Used in `notebooks/eda.ipynb` for state-level choropleth maps.
    - `data/INSE_2023_escolas.xlsx`: INEP Socioeconomic Level (INSE) reference data.
@@ -150,7 +169,8 @@ pip install --upgrade pip
 pip install -r requirements.txt
 ```
 
-Key dependencies pinned in `requirements.txt`: `duckdb`, `pandas`, `numpy`, `scikit-learn`, `xgboost`, `lightgbm`, `optuna`, `shap`, `mlflow`, `matplotlib`, `seaborn`, `plotly`.
+Key dependencies pinned in `requirements.txt`: `duckdb`, `pandas`, `numpy`, `scikit-learn`, `xgboost`, `lightgbm`,
+`optuna`, `shap`, `mlflow`, `matplotlib`, `seaborn`, `plotly`.
 
 ---
 
@@ -160,7 +180,9 @@ All commands below assume your working directory is the repository root (`EduMet
 
 ### 1. Build the DuckDB Database
 
-Create `data/edumetric.db` (using DuckDB `storage_compatibility_version='v1.0.0'` for compatibility with GUI clients like DBeaver), import Censo Escolar CSVs and SAEB XLSX data, optionally verify cross-year columns, and build `censo_consolidado`:
+Create `data/edumetric.db` (using DuckDB `storage_compatibility_version='v1.0.0'` for compatibility with GUI clients
+like DBeaver), import Censo Escolar CSVs and SAEB XLSX data, optionally verify cross-year columns, and build
+`censo_consolidado`:
 
 ```bash
 python src/etl/db_make.py --verify-columns
@@ -185,7 +207,8 @@ python src/etl/aggregate_censo.py --db-path data/edumetric.db --target-table cen
 
 ### 2. Run the ETL & Modeling Pipeline
 
-Run the standalone ETL data pipeline (`src/pipelines/pipeline_data.py`), which automatically builds missing base tables if needed:
+Run the standalone ETL data pipeline (`src/pipelines/pipeline_data.py`), which automatically builds missing base tables
+if needed:
 
 ```bash
 python src/pipelines/pipeline_data.py
@@ -206,7 +229,8 @@ python src/main.py --import-raw --no-mlflow
 
 ### 3. Run MLflow Tracking Server
 
-By default, `MLFlowHandler` logs runs to a local SQLite database at `data/mlflow.db`. You can inspect experiments locally or run the provided Docker container:
+By default, `MLFlowHandler` logs runs to a local SQLite database at `data/mlflow.db`. You can inspect experiments
+locally or run the provided Docker container:
 
 ```bash
 # Option A: Local MLflow UI pointing to data/mlflow.db
@@ -220,18 +244,22 @@ docker run -p 5000:5000 \
   edumetric-mlflow
 ```
 
-To point pipeline runs to a remote or containerized server, set `MLFLOW_TRACKING_URI=http://localhost:5000` or pass `--mlflow-tracking-uri http://localhost:5000`.
+To point pipeline runs to a remote or containerized server, set `MLFLOW_TRACKING_URI=http://localhost:5000` or pass
+`--mlflow-tracking-uri http://localhost:5000`.
 
 ### 4. Exploratory Notebooks
 
 Launch Jupyter to explore the data analysis and prototyping notebooks:
 
-- [`notebooks/eda.ipynb`](notebooks/eda.ipynb): DuckDB table integrity checks, engineered feature distributions, spatial distribution across Brazilian states, and 2019–2025 temporal trends.
-- [`notebooks/df_modeling.ipynb`](notebooks/df_modeling.ipynb): Development notebook for the Censo + SAEB preprocessing logic consolidated into `src/etl/preprocess.py`.
+- [`notebooks/eda.ipynb`](notebooks/eda.ipynb): DuckDB table integrity checks, engineered feature distributions, spatial
+  distribution across Brazilian states, and 2019–2025 temporal trends.
+- [`notebooks/df_modeling.ipynb`](notebooks/df_modeling.ipynb): Development notebook for the Censo + SAEB preprocessing
+  logic consolidated into `src/etl/preprocess.py`.
 
 ### 5. Running Unit & Integration Tests
 
-Run the isolated `pytest` suite covering ETL, domain imputation, encoding, XGBoost regression, TreeSHAP, K-Means clustering, SkopeRules, and full `src/main.py` end-to-end execution:
+Run the isolated `pytest` suite covering ETL, domain imputation, encoding, XGBoost regression, TreeSHAP, K-Means
+clustering, SkopeRules, and full `src/main.py` end-to-end execution:
 
 ```bash
 pytest -v
@@ -243,26 +271,39 @@ pytest -v
 
 The preprocessing pipeline in `src/etl/preprocess.py` applies the following transformations:
 
-1. **Temporal Alignment**: Maps `NU_ANO_CENSO == 2022` to `2021` as a proxy due to COVID-19 census disruptions, aligning with biennial SAEB assessments (`2019`, `2021`, `2023`, `2025`).
+1. **Temporal Alignment**: Maps `NU_ANO_CENSO == 2022` to `2021` as a proxy due to COVID-19 census disruptions, aligning
+   with biennial SAEB assessments (`2019`, `2021`, `2023`, `2025`).
 2. **Cohort Filtering**: Retains schools that are:
    - Active (`TP_SITUACAO_FUNCIONAMENTO == 1`) in **all** selected modeling years;
    - Public (`TP_DEPENDENCIA` in `{1, 2, 3}` — Federal, State, Municipal);
    - Regulated (`TP_REGULAMENTACAO` in `{1, 2}`);
    - Offering regular education (`IN_REGULAR == 1`).
-3. **Sentinel Cleaning**: Converts INEP placeholder values (`88888`, `99999`, and `9` in waste-treatment columns) to `NaN`.
+3. **Sentinel Cleaning**: Converts INEP placeholder values (`88888`, `99999`, and `9` in waste-treatment columns) to
+   `NaN`.
 4. **Feature Engineering**:
    - `QT_DIAS_LETIVOS`: Academic calendar duration in days (`DT_ANO_LETIVO_TERMINO - DT_ANO_LETIVO_INICIO`).
-   - **22 Cumulative Count Features** (`GRUPOS_SOMA`): e.g., `QT_INFRA_ADMINISTRATIVA`, `QT_INFRA_HIGIENE`, `QT_INFRA_ESPORTE_LAZER`, `QT_ITENS_ACESSIBILIDADE`, `QT_EQUIP_AUDIOVISUAL_TOTAL`, `QT_PC_ALUNO_TOTAL`, `QT_MODALIDADES_INTERNET`, `QT_PROF_APOIO_OPERACIONAL`, `QT_PROF_SUPORTE_ESPECIALIZADO`, `QT_PROF_PEDAGOGICO_GESTAO`, `QT_MATERIAIS_PEDAGOGICOS`, `QT_ORGAOS_COLEGIADOS`, `QT_INTEGRACAO_COMUNIDADE`.
-   - **Consolidated Indicators & Proportions**: `IN_BIBLIOTECA_OU_LEITURA`, `IN_LOCAL_FUNC_PRECARIO`, `PROP_SALAS_CLIMATIZADAS`, and `PROP_SALAS_ACESSIVEIS` (clipped to `[0, 1]`).
-5. **Target Merge & Leakage Prevention**: Left-joins `saeb` on `['CO_ENTIDADE', 'NU_ANO_CENSO']`, drops non-target SAEB metrics, drops rows with missing target values, and splits train/test by `CO_ENTIDADE` using `GroupShuffleSplit`.
+   - **22 Cumulative Count Features** (`GRUPOS_SOMA`): e.g., `QT_INFRA_ADMINISTRATIVA`, `QT_INFRA_HIGIENE`,
+     `QT_INFRA_ESPORTE_LAZER`, `QT_ITENS_ACESSIBILIDADE`, `QT_EQUIP_AUDIOVISUAL_TOTAL`, `QT_PC_ALUNO_TOTAL`,
+     `QT_MODALIDADES_INTERNET`, `QT_PROF_APOIO_OPERACIONAL`, `QT_PROF_SUPORTE_ESPECIALIZADO`,
+     `QT_PROF_PEDAGOGICO_GESTAO`, `QT_MATERIAIS_PEDAGOGICOS`, `QT_ORGAOS_COLEGIADOS`, `QT_INTEGRACAO_COMUNIDADE`.
+   - **Consolidated Indicators & Proportions**: `IN_BIBLIOTECA_OU_LEITURA`, `IN_LOCAL_FUNC_PRECARIO`,
+     `PROP_SALAS_CLIMATIZADAS`, and `PROP_SALAS_ACESSIVEIS` (clipped to `[0, 1]`).
+5. **Target Merge & Leakage Prevention**: Left-joins `saeb` on `['CO_ENTIDADE', 'NU_ANO_CENSO']`, drops non-target SAEB
+   metrics, drops rows with missing target values, and splits train/test by `CO_ENTIDADE` using `GroupShuffleSplit`.
 6. **Encoding (`src/pipelines/pipeline_encoding.py`)**:
    - **26 numerical features**: `NullableNumericCaster` → `SimpleImputer(strategy="median")` → `StandardScaler()`.
-   - **2 high-cardinality geographic identifiers (`CO_MUNICIPIO`, `CO_DISTRITO`)**: `NullableNumericCaster` → leak-free `FrequencyEncoder()` → `StandardScaler()`.
-   - **34 low-cardinality categorical features**: `NullableNumericCaster` → `SimpleImputer(strategy="constant", fill_value=-1)` → `OneHotEncoder(sparse_output=False, handle_unknown="ignore")`.
+   - **2 high-cardinality geographic identifiers (`CO_MUNICIPIO`, `CO_DISTRITO`)**: `NullableNumericCaster` → leak-free
+     `FrequencyEncoder()` → `StandardScaler()`.
+   - **34 low-cardinality categorical features**: `NullableNumericCaster` → `SimpleImputer(strategy="constant",
+     fill_value=-1)` → `OneHotEncoder(sparse_output=False, handle_unknown="ignore")`.
 7. **Supervised Clustering & Rule Extraction (`src/models/`, `src/interpretability/`)**:
-   - Trains `XGBRegressor` evaluated with `GroupKFold` CV and held-out test metrics (`RMSE`, `MSE`, `MAE`, `MedAE`, `MAPE`, `R2`, `Explained Variance`, `Max Error`, `Pearson r`) logged to MLflow.
-   - Computes exact `TreeSHAP` values and aggregates One-Hot dummy contributions back to the 62 parent features while preserving Shapley additivity.
-   - Clusters the unscaled SHAP matrix with `K-Means` (or `MiniBatchKMeans` via `--batch`), auto-selecting `k` via Silhouette score when unspecified, logs internal and target-coherence cluster metrics and plots to MLflow, and extracts interpretable Apriori-style cluster rules on original domain features using `SkopeRules`.
+   - Trains `XGBRegressor` evaluated with `GroupKFold` CV and held-out test metrics (`RMSE`, `MSE`, `MAE`, `MedAE`,
+     `MAPE`, `R2`, `Explained Variance`, `Max Error`, `Pearson r`) logged to MLflow.
+   - Computes exact `TreeSHAP` values and aggregates One-Hot dummy contributions back to the 62 parent features while
+     preserving Shapley additivity.
+   - Clusters the unscaled SHAP matrix with `K-Means` (or `MiniBatchKMeans` via `--batch`), auto-selecting `k` via
+     Silhouette score when unspecified, logs internal and target-coherence cluster metrics and plots to MLflow, and
+     extracts interpretable Apriori-style cluster rules on original domain features using `SkopeRules`.
 
 ---
 
@@ -305,13 +346,16 @@ The preprocessing pipeline in `src/etl/preprocess.py` applies the following tran
 
 ## Project Status & Roadmap
 
-- [x] DuckDB database bootstrap, raw Censo Escolar CSV & SAEB/IDEB XLSX ingestion (`src/etl/db_make.py`, `src/etl/data_io.py`)
+- [x] DuckDB database bootstrap, raw Censo Escolar CSV & SAEB/IDEB XLSX ingestion (`src/etl/db_make.py`,
+  `src/etl/data_io.py`)
 - [x] Cross-year Censo schema verification and consolidation (`src/etl/verify_columns.py`, `src/etl/aggregate_censo.py`)
 - [x] Preprocessing, feature engineering, and SAEB merge (`src/etl/preprocess.py`)
 - [x] End-to-end ETL pipeline and leak-free `GroupShuffleSplit` (`src/pipelines/pipeline_data.py`)
 - [x] MLflow observability wrapper and MLflow Dockerfile (`src/observability/`)
-- [x] Scikit-learn `ColumnTransformer` encoding & domain imputation pipelines (`src/pipelines/pipeline_encoding.py`, `src/pipelines/pipeline_imputation.py`)
-- [x] XGBoost regression training, Optuna + `GroupKFold` tuning, and evaluation (`src/models/regression_xgboost.py`, `src/pipelines/pipeline_training.py`)
+- [x] Scikit-learn `ColumnTransformer` encoding & domain imputation pipelines (`src/pipelines/pipeline_encoding.py`,
+  `src/pipelines/pipeline_imputation.py`)
+- [x] XGBoost regression training, Optuna + `GroupKFold` tuning, and evaluation (`src/models/regression_xgboost.py`,
+  `src/pipelines/pipeline_training.py`)
 - [x] Supervised K-Means / MiniBatchKMeans SHAP clustering (`src/models/clustering_kmeans.py`)
 - [x] Model interpretability — SHAP & SkopeRules (`src/interpretability/`, `src/pipelines/pipeline_interpretability.py`)
 - [ ] Full Docker Compose stack (`docker-compose.yml`, `src/Dockerfile.etl`, `src/Dockerfile.backend`)
@@ -320,8 +364,16 @@ The preprocessing pipeline in `src/etl/preprocess.py` applies the following tran
 
 ## Research & Documentation
 
-The `docs/` directory contains the academic manuscript drafts (`V1.tex`, `V2.tex`, `V2.pdf`) titled *"Development of a unified metric for the educational trajectory in the Brazilian public school system"*, authored by **Francisco Jairan Dionizio Pedro** and **Juliano Almeida Machado** (Institute of Informatics, UFRGS). It formalizes the **Indicator of School Trajectory (IST)** across five dimensions (*Access, Retention, Inclusion, Protection, and Completion*) to inform municipal-level educational diagnostics and *PPA* resource allocation.
+The `docs/` directory contains the academic manuscript drafts of the article that this project will become. This
+includes earlier versions with different objectives.
+---
 
+## AI Disclosure
+Part of this work was carried out with the help of AI Tools. In particular, in debugging code, implementing the
+architecture of new features, documentation, textual review and general cleaning. In all its instances, these tools were
+used as support, not substituting the learning objectives of the course.
+
+**Models used:** Gemini 4 Hydrogen, Neon and Carbon (General Chat and coding) and qwen2.5-coder:7b (Autocomplete);
 ---
 
 ## License
