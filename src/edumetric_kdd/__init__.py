@@ -1,2 +1,2 @@
-def main() -> None:
-    print("Hello from edumetric-kdd!")
+"""EduMetric-KDD: KDD and ML pipeline for Brazilian public basic education."""
+
