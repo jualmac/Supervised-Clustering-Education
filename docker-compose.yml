@@ -1,0 +1,91 @@
+services:
+  mlflow:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.mlflow
+    image: edumetric-mlflow:latest
+    container_name: edumetric-mlflow
+    restart: unless-stopped
+    ports:
+      - "${MLFLOW_PORT:-5000}:5000"
+    environment:
+      MLFLOW_HOST: ${MLFLOW_HOST:-0.0.0.0}
+      MLFLOW_PORT: 5000
+      MLFLOW_BACKEND_STORE_URI: ${MLFLOW_BACKEND_STORE_URI:-sqlite:////mlflow/data/mlflow.db}
+      MLFLOW_DEFAULT_ARTIFACT_ROOT: ${MLFLOW_DEFAULT_ARTIFACT_ROOT:-/mlflow/artifacts}
+      MLFLOW_ALLOWED_HOSTS: ${MLFLOW_ALLOWED_HOSTS:-*}
+      MLFLOW_DISABLE_AGENT_HINT: "1"
+    volumes:
+      - ./data:/mlflow/data
+      - ./mlruns:/mlflow/artifacts
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:5000/health', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      start_period: 15s
+      retries: 5
+    networks:
+      - edumetric-net
+
+  etl:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.etl
+    image: edumetric-etl:latest
+    container_name: edumetric-etl
+    profiles: ["etl"]
+    depends_on:
+      mlflow:
+        condition: service_healthy
+    environment:
+      MLFLOW_TRACKING_URI: ${MLFLOW_TRACKING_URI:-http://mlflow:5000}
+      MLFLOW_EXPERIMENT_NAME: ${MLFLOW_EXPERIMENT_NAME:-edumetric}
+      MLFLOW_DISABLE_AGENT_HINT: "1"
+    volumes:
+      - ./data:/app/data
+      - ./logs:/app/logs
+    command: ["python", "-m", "edumetric_kdd.pipelines.pipeline_data"]
+    networks:
+      - edumetric-net
+
+  backend:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.backend
+    image: edumetric-backend:latest
+    container_name: edumetric-backend
+    profiles: ["backend"]
+    depends_on:
+      mlflow:
+        condition: service_healthy
+    environment:
+      MLFLOW_TRACKING_URI: ${MLFLOW_TRACKING_URI:-http://mlflow:5000}
+      MLFLOW_EXPERIMENT_NAME: ${MLFLOW_EXPERIMENT_NAME:-edumetric}
+      MLFLOW_DISABLE_AGENT_HINT: "1"
+      MPLBACKEND: Agg
+    volumes:
+      - ./data:/app/data
+      - ./logs:/app/logs
+    command:
+      - "edumetric-kdd"
+      - "--db-path"
+      - "${EDUMETRIC_DB_PATH:-data/edumetric.db}"
+      - "--experiment-name"
+      - "${MLFLOW_EXPERIMENT_NAME:-edumetric}"
+      - "--mlflow-tracking-uri"
+      - "${MLFLOW_TRACKING_URI:-http://mlflow:5000}"
+      - "--save-to-db"
+      - "--output-table"
+      - "${EDUMETRIC_OUTPUT_TABLE:-df_modeling}"
+      - "--device"
+      - "${EDUMETRIC_DEVICE:-CPU}"
+      - "--n-jobs"
+      - "${EDUMETRIC_N_JOBS:--1}"
+      - "--random-state"
+      - "${EDUMETRIC_RANDOM_STATE:-42}"
+    networks:
+      - edumetric-net
+
+networks:
+  edumetric-net:
+    driver: bridge

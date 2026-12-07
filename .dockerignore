@@ -1,0 +1,33 @@
+# Version control & editor metadata
+.git/
+.gitignore
+.vscode/
+.agents/
+
+# Python virtual environments & caches
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
+
+# Local data, tracking stores & logs (mounted at runtime via volumes)
+data/
+mlruns/
+logs/
+*.db
+*.sqlite3
+
+# Notebooks, docs & tests not needed in runtime images
+notebooks/
+docs/
+tests/
+
+# Local environment secrets
+.env
+.env.*
+!.env.example
