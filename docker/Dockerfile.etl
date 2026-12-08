@@ -21,11 +21,12 @@ RUN apt-get update \
 COPY pyproject.toml uv.lock .python-version ./
 RUN uv sync --frozen --no-dev --no-install-project
 
-# Copy source package, feature config, and metadata, then install the project into .venv
+# Copy source package and metadata, then install the project into .venv
 COPY README.md ./
-COPY config ./config
 COPY src ./src
 RUN uv sync --frozen --no-dev
+
+COPY config ./config
 
 RUN mkdir -p /app/data /app/logs
 

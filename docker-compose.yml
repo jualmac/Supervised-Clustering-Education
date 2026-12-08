@@ -45,6 +45,7 @@ services:
     volumes:
       - ./data:/app/data
       - ./logs:/app/logs
+      - ./config:/app/config:ro
     command: ["python", "-m", "edumetric_kdd.pipelines.pipeline_data"]
     networks:
       - edumetric-net
@@ -68,6 +69,7 @@ services:
     volumes:
       - ./data:/app/data
       - ./logs:/app/logs
+      - ./config:/app/config:ro
     command:
       - "edumetric-kdd"
       - "--db-path"

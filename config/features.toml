@@ -13,14 +13,14 @@
 
 # High-cardinality nominal identifiers: FrequencyEncoder -> StandardScaler
 high_cardinality = [
-    "CO_MUNICIPIO",
-    "CO_DISTRITO",
+    # "CO_MUNICIPIO",
+    # "CO_DISTRITO",
 ]
 
 # Low-cardinality categorical / binary indicators: SimpleImputer(-1) -> OneHotEncoder
 low_cardinality_categorical = [
-    "CO_REGIAO",
-    "CO_UF",
+    # "CO_REGIAO",
+    # "CO_UF",
     "TP_DEPENDENCIA",
     "TP_LOCALIZACAO",
     "TP_LOCALIZACAO_DIFERENCIADA",

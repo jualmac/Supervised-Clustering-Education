@@ -252,6 +252,7 @@ All three services (`mlflow`, `etl`, and `backend`) are containerized under `doc
 cp .env.example .env
 
 # 2. Build images and start the MLflow tracking server (UI at http://localhost:5000)
+docker compose build etl backend
 docker compose up -d --build mlflow
 
 # 3. Run the ETL data pipeline (or override to run db_make / verify_columns)
@@ -291,6 +292,9 @@ To stop and remove the standalone container:
 ```bash
 docker stop edumetric-mlflow && docker rm edumetric-mlflow
 ```
+
+To make things easier, there's also a Bash file to build and run the container under `./run.sh`. Make sure to chmod it
+first;
 
 ---
 
