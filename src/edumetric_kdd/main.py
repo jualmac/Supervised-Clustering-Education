@@ -65,6 +65,16 @@ def _parse_args() -> argparse.Namespace:
         help="Path to the raw SAEB/IDEB school-level .xlsx file.",
     )
     parser.add_argument(
+        "--afd-dir",
+        default="data/Docente/",
+        help="Directory containing raw AFD_ESCOLAS_<year>.xlsx files.",
+    )
+    parser.add_argument(
+        "--tdi-dir",
+        default="data/Distor/",
+        help="Directory containing raw TDI_ESCOLAS_<year>.xlsx files.",
+    )
+    parser.add_argument(
         "--import-raw",
         action="store_true",
         help="Run raw Censo CSV & SAEB XLSX import and Censo aggregation before preprocessing.",
@@ -233,6 +243,8 @@ def main() -> None:
             db_path=args.db_path,
             censo_dir=args.censo_dir,
             saeb_file=args.saeb_file,
+            afd_dir=args.afd_dir,
+            tdi_dir=args.tdi_dir,
             target_column=args.target_column,
             run_raw_import=args.import_raw,
             recreate_db=args.recreate_db,

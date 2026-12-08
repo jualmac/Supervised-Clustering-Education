@@ -16,7 +16,7 @@ import sys
 import xml.etree.ElementTree as ET
 import zipfile
 from pathlib import Path
-from typing import Dict, List, Optional, Sequence, Union
+from typing import Dict, List, Optional, Sequence, Tuple, Union
 
 import duckdb
 import pandas as pd
@@ -369,6 +369,241 @@ def import_saeb_xlsx(
             logger.info("DuckDB connection closed.")
 
 
+_INEP_INT_COLUMNS = frozenset({"NU_ANO_CENSO", "CO_MUNICIPIO", "CO_ENTIDADE"})
+_INEP_STR_COLUMNS = frozenset({
+    "NO_REGIAO",
+    "SG_UF",
+    "NO_MUNICIPIO",
+    "NO_ENTIDADE",
+    "NO_CATEGORIA",
+    "NO_DEPENDENCIA",
+})
+
+
+def _detect_inep_xlsx_layout(xlsx_path: str) -> Tuple[str, int, str, str, List[str]]:
+    """
+    Inspect an INEP school-indicator .xlsx workbook (AFD/TDI) to locate its first
+    worksheet name, the 1-based header row containing CO_ENTIDADE & NU_ANO_CENSO,
+    the column letter span, and ordered header names.
+    """
+    ns_main = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
+    ns_rel = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+    ns = {"main": ns_main}
+
+    tag_row = f"{{{ns_main}}}row"
+    tag_c = f"{{{ns_main}}}c"
+    tag_v = f"{{{ns_main}}}v"
+    tag_t = f"{{{ns_main}}}t"
+
+    with zipfile.ZipFile(xlsx_path, "r") as z:
+        shared_strings: List[str] = []
+        if "xl/sharedStrings.xml" in z.namelist():
+            ss_root = ET.fromstring(z.read("xl/sharedStrings.xml"))
+            for si in ss_root.findall("main:si", ns):
+                texts = [t.text or "" for t in si.findall(".//main:t", ns)]
+                shared_strings.append("".join(texts))
+
+        sheet_name = ""
+        target_xml = "xl/worksheets/sheet1.xml"
+        if "xl/workbook.xml" in z.namelist():
+            wb_root = ET.fromstring(z.read("xl/workbook.xml"))
+            first_sheet = wb_root.find(".//main:sheet", ns)
+            if first_sheet is not None:
+                sheet_name = first_sheet.attrib.get("name", "")
+                rel_id = first_sheet.attrib.get(f"{{{ns_rel}}}id")
+                if rel_id and "xl/_rels/workbook.xml.rels" in z.namelist():
+                    rels_root = ET.fromstring(z.read("xl/_rels/workbook.xml.rels"))
+                    for rel in rels_root:
+                        if rel.attrib.get("Id") == rel_id:
+                            target = rel.attrib.get("Target", "").lstrip("/")
+                            if target:
+                                target_xml = target if target.startswith("xl/") else f"xl/{target}"
+                            break
+
+        with z.open(target_xml) as f:
+            for _, elem in ET.iterparse(f, events=("end",)):
+                if elem.tag == tag_row:
+                    r_num = int(elem.attrib.get("r", "0"))
+                    row_cells: List[Tuple[str, str]] = []
+                    for c in elem:
+                        if c.tag != tag_c:
+                            continue
+                        ref = c.attrib.get("r", "")
+                        col_let = "".join(ch for ch in ref if ch.isalpha())
+                        c_type = c.attrib.get("t", "")
+                        v_el = c.find(tag_v)
+                        raw_val: Optional[str] = None
+                        if v_el is not None and v_el.text is not None:
+                            raw_val = (
+                                shared_strings[int(v_el.text)]
+                                if c_type == "s"
+                                else v_el.text
+                            )
+                        elif c_type == "inlineStr":
+                            t_el = c.find(f".//{tag_t}")
+                            if t_el is not None:
+                                raw_val = t_el.text
+
+                        if raw_val is not None:
+                            cleaned = str(raw_val).strip()
+                            if cleaned:
+                                row_cells.append((col_let, cleaned))
+
+                    elem.clear()
+                    values_set = {val for _, val in row_cells}
+                    if "CO_ENTIDADE" in values_set and "NU_ANO_CENSO" in values_set:
+                        col_letters = [let for let, _ in row_cells if let]
+                        ordered_cols = [val for _, val in row_cells]
+                        if not col_letters:
+                            raise ValueError(f"Could not determine column span in {xlsx_path}")
+                        return sheet_name, r_num, col_letters[0], col_letters[-1], ordered_cols
+
+    raise ValueError(f"Header row containing CO_ENTIDADE and NU_ANO_CENSO not found in {xlsx_path}")
+
+
+def _import_inep_yearly_xlsx_dir(
+    xlsx_dir: str,
+    file_prefix: str,
+    table_prefix: str,
+    db_path: str = "data/edumetric.db",
+    storage_compatibility_version: str = "v1.0.0",
+    recreate: bool = False,
+    connection: Optional[duckdb.DuckDBPyConnection] = None,
+) -> Dict[str, int]:
+    """
+    Read each <file_prefix>_<year>.xlsx file from xlsx_dir using DuckDB's native read_xlsx
+    and load it into '<table_prefix>_<year>' with typed BIGINT/VARCHAR/DOUBLE columns.
+    """
+    should_close = False
+    if connection is None:
+        connection = create_duckdb_database(
+            path=db_path,
+            storage_compatibility_version=storage_compatibility_version,
+            recreate=recreate,
+        )
+        should_close = True
+
+    try:
+        candidate_files = sorted(
+            set(
+                glob.glob(os.path.join(xlsx_dir, f"{file_prefix}_*.xlsx"))
+                + glob.glob(os.path.join(xlsx_dir, f"{file_prefix}_*.XLSX"))
+            )
+        )
+        file_regex = re.compile(rf"^{re.escape(file_prefix)}_(\d{{4}})\.xlsx$", re.IGNORECASE)
+        matched_files: List[Tuple[str, str]] = []
+        for file_path in candidate_files:
+            match = file_regex.match(os.path.basename(file_path))
+            if match:
+                matched_files.append((match.group(1), file_path))
+
+        matched_files.sort(key=lambda item: item[0])
+        if not matched_files:
+            logger.warning("No %s_<year>.xlsx files found in %s", file_prefix, xlsx_dir)
+            return {}
+
+        logger.info("Found %d %s XLSX files to import from %s", len(matched_files), file_prefix, xlsx_dir)
+        imported_counts: Dict[str, int] = {}
+
+        for year, file_path in matched_files:
+            table_name = f"{table_prefix}_{year}"
+            sheet_name, header_row, first_col, last_col, ordered_cols = _detect_inep_xlsx_layout(file_path)
+            logger.info(
+                "Importing %s (sheet='%s', range=%s%d:%s) into table '%s'...",
+                file_path,
+                sheet_name,
+                first_col,
+                header_row,
+                last_col,
+                table_name,
+            )
+
+            select_exprs: List[str] = []
+            for col in ordered_cols:
+                escaped_col = col.replace('"', '""')
+                if col in _INEP_INT_COLUMNS:
+                    select_exprs.append(f'TRY_CAST(TRIM("{escaped_col}") AS BIGINT) AS "{escaped_col}"')
+                elif col in _INEP_STR_COLUMNS:
+                    select_exprs.append(f'NULLIF(TRIM("{escaped_col}"), \'\') AS "{escaped_col}"')
+                else:
+                    select_exprs.append(
+                        f'ROUND(TRY_CAST(REPLACE(TRIM("{escaped_col}"), \',\', \'.\') AS DOUBLE), 6) AS "{escaped_col}"'
+                    )
+
+            escaped_path = file_path.replace("'", "''")
+            sheet_arg = f"sheet='{sheet_name.replace(chr(39), chr(39) * 2)}', " if sheet_name else ""
+            query = f"""
+                CREATE OR REPLACE TABLE "{table_name}" AS
+                SELECT {", ".join(select_exprs)}
+                FROM read_xlsx(
+                    '{escaped_path}',
+                    {sheet_arg}range='{first_col}{header_row}:{last_col}',
+                    header=true,
+                    all_varchar=true,
+                    stop_at_empty=true
+                )
+                WHERE TRY_CAST(TRIM("CO_ENTIDADE") AS BIGINT) IS NOT NULL
+                  AND TRY_CAST(TRIM("NU_ANO_CENSO") AS BIGINT) IS NOT NULL
+            """
+            connection.execute(query)
+
+            count_res = connection.execute(f'SELECT COUNT(*) FROM "{table_name}"').fetchone()
+            count = count_res[0] if count_res else 0
+            imported_counts[table_name] = count
+            logger.info("Successfully loaded table '%s' with %d rows.", table_name, count)
+
+        connection.execute("CHECKPOINT;")
+        logger.info("Database checkpoint completed.")
+        return imported_counts
+
+    finally:
+        if should_close:
+            connection.close()
+            logger.info("DuckDB connection closed.")
+
+
+def import_afd_xlsx(
+    afd_dir: str = "data/Docente/",
+    db_path: str = "data/edumetric.db",
+    storage_compatibility_version: str = "v1.0.0",
+    recreate: bool = False,
+    connection: Optional[duckdb.DuckDBPyConnection] = None,
+) -> Dict[str, int]:
+    """
+    Import AFD_ESCOLAS_<year>.xlsx files from afd_dir into DuckDB tables 'afd_<year>'.
+    """
+    return _import_inep_yearly_xlsx_dir(
+        xlsx_dir=afd_dir,
+        file_prefix="AFD_ESCOLAS",
+        table_prefix="afd",
+        db_path=db_path,
+        storage_compatibility_version=storage_compatibility_version,
+        recreate=recreate,
+        connection=connection,
+    )
+
+
+def import_tdi_xlsx(
+    tdi_dir: str = "data/Distor/",
+    db_path: str = "data/edumetric.db",
+    storage_compatibility_version: str = "v1.0.0",
+    recreate: bool = False,
+    connection: Optional[duckdb.DuckDBPyConnection] = None,
+) -> Dict[str, int]:
+    """
+    Import TDI_ESCOLAS_<year>.xlsx files from tdi_dir into DuckDB tables 'tdi_<year>'.
+    """
+    return _import_inep_yearly_xlsx_dir(
+        xlsx_dir=tdi_dir,
+        file_prefix="TDI_ESCOLAS",
+        table_prefix="tdi",
+        db_path=db_path,
+        storage_compatibility_version=storage_compatibility_version,
+        recreate=recreate,
+        connection=connection,
+    )
+
+
 ########################################################################################################################
 #
 # PIPELINE READ / WRITE I/O HELPERS
@@ -422,6 +657,26 @@ def load_censo_consolidado(
     return df
 
 
+def _load_table(
+    db_handler: DBConnection,
+    table_name: str,
+    columns: Optional[Sequence[str]] = None,
+) -> pd.DataFrame:
+    """Query all rows (and optional column subset) from a DuckDB table."""
+    select_clause = _format_select_columns(columns)
+    escaped_table = table_name.replace('"', '""')
+    sql_query = f'SELECT {select_clause}\nFROM "{escaped_table}"'
+
+    logger.info("Loading '%s' from DuckDB...", table_name)
+    result = db_handler.run(query=sql_query)
+    if "result" not in result:
+        raise RuntimeError(f"Failed to query table '{table_name}' from DuckDB.")
+
+    df = pd.DataFrame(result["result"])
+    logger.info("Loaded %d rows and %d columns from '%s'.", df.shape[0], df.shape[1], table_name)
+    return df
+
+
 def load_saeb(
     db_handler: DBConnection,
     columns: Optional[Sequence[str]] = None,
@@ -438,18 +693,29 @@ def load_saeb(
     Returns:
         pd.DataFrame with SAEB records.
     """
-    select_clause = _format_select_columns(columns)
-    escaped_table = table_name.replace('"', '""')
-    sql_query = f'SELECT {select_clause}\nFROM "{escaped_table}"'
+    return _load_table(db_handler=db_handler, table_name=table_name, columns=columns)
 
-    logger.info("Loading '%s' from DuckDB...", table_name)
-    result = db_handler.run(query=sql_query)
-    if "result" not in result:
-        raise RuntimeError(f"Failed to query table '{table_name}' from DuckDB.")
 
-    df = pd.DataFrame(result["result"])
-    logger.info("Loaded %d rows and %d columns from '%s'.", df.shape[0], df.shape[1], table_name)
-    return df
+def load_afd(
+    db_handler: DBConnection,
+    columns: Optional[Sequence[str]] = None,
+    table_name: str = "afd_consolidado",
+) -> pd.DataFrame:
+    """
+    Query longitudinal AFD (Adequação da Formação Docente) records from DuckDB.
+    """
+    return _load_table(db_handler=db_handler, table_name=table_name, columns=columns)
+
+
+def load_tdi(
+    db_handler: DBConnection,
+    columns: Optional[Sequence[str]] = None,
+    table_name: str = "tdi_consolidado",
+) -> pd.DataFrame:
+    """
+    Query longitudinal TDI (Taxa de Distorção Idade-Série) records from DuckDB.
+    """
+    return _load_table(db_handler=db_handler, table_name=table_name, columns=columns)
 
 
 def save_dataframe_to_db(
@@ -496,6 +762,16 @@ def _parse_args() -> argparse.Namespace:
         help="Path to the SAEB/IDEB school-level .xlsx file.",
     )
     parser.add_argument(
+        "--afd-dir",
+        default="data/Docente/",
+        help="Directory containing AFD_ESCOLAS_<year>.xlsx files.",
+    )
+    parser.add_argument(
+        "--tdi-dir",
+        default="data/Distor/",
+        help="Directory containing TDI_ESCOLAS_<year>.xlsx files.",
+    )
+    parser.add_argument(
         "--saeb-only",
         action="store_true",
         help="Import only the SAEB/IDEB XLSX file into the 'saeb' table.",
@@ -504,6 +780,16 @@ def _parse_args() -> argparse.Namespace:
         "--censo-only",
         action="store_true",
         help="Import only the Censo Escolar CSV files.",
+    )
+    parser.add_argument(
+        "--afd-only",
+        action="store_true",
+        help="Import only the AFD XLSX files.",
+    )
+    parser.add_argument(
+        "--tdi-only",
+        action="store_true",
+        help="Import only the TDI XLSX files.",
     )
     parser.add_argument(
         "--recreate",
@@ -521,52 +807,49 @@ def _parse_args() -> argparse.Namespace:
 if __name__ == "__main__":
     args = _parse_args()
 
-    if args.saeb_only and args.censo_only:
-        raise ValueError("Cannot specify both --saeb-only and --censo-only.")
+    any_only = args.saeb_only or args.censo_only or args.afd_only or args.tdi_only
+    do_censo = args.censo_only if any_only else True
+    do_saeb = args.saeb_only if any_only else True
+    do_afd = args.afd_only if any_only else True
+    do_tdi = args.tdi_only if any_only else True
 
-    if args.saeb_only:
-        logger.info("Running SAEB/IDEB schools XLSX import into %s", args.db_path)
-        saeb_count = import_saeb_xlsx(
+    results: Dict[str, int] = {}
+    if do_censo:
+        results.update(
+            import_censo_csvs(
+                csv_dir=args.censo_dir,
+                db_path=args.db_path,
+                storage_compatibility_version=args.storage_version,
+                recreate=args.recreate,
+            )
+        )
+    if do_saeb:
+        results["saeb"] = import_saeb_xlsx(
             xlsx_path=args.saeb_file,
             table_name="saeb",
             db_path=args.db_path,
             storage_compatibility_version=args.storage_version,
         )
-        print("\n--- SAEB/IDEB Schools Import Summary ---")
-        print(f"Table 'saeb': {saeb_count:,} rows")
-    elif args.censo_only:
-        logger.info("Running Censo Escolar CSV import into %s", args.db_path)
-        results = import_censo_csvs(
-            csv_dir=args.censo_dir,
-            db_path=args.db_path,
-            storage_compatibility_version=args.storage_version,
-            recreate=args.recreate,
+    if do_afd:
+        results.update(
+            import_afd_xlsx(
+                afd_dir=args.afd_dir,
+                db_path=args.db_path,
+                storage_compatibility_version=args.storage_version,
+                recreate=args.recreate and not do_censo,
+            )
         )
-        print("\n--- Censo Import Summary ---")
-        for tbl, row_cnt in results.items():
-            print(f"Table '{tbl}': {row_cnt:,} rows")
-        print(f"Total tables imported: {len(results)}")
-    else:
-        logger.info(
-            "Starting full import into %s (storage_compatibility_version=%s)",
-            args.db_path,
-            args.storage_version,
+    if do_tdi:
+        results.update(
+            import_tdi_xlsx(
+                tdi_dir=args.tdi_dir,
+                db_path=args.db_path,
+                storage_compatibility_version=args.storage_version,
+                recreate=args.recreate and not do_censo and not do_afd,
+            )
         )
-        results = import_censo_csvs(
-            csv_dir=args.censo_dir,
-            db_path=args.db_path,
-            storage_compatibility_version=args.storage_version,
-            recreate=args.recreate,
-        )
-        saeb_count = import_saeb_xlsx(
-            xlsx_path=args.saeb_file,
-            table_name="saeb",
-            db_path=args.db_path,
-            storage_compatibility_version=args.storage_version,
-        )
-        results["saeb"] = saeb_count
 
-        print("\n--- Import Summary ---")
-        for tbl, row_cnt in results.items():
-            print(f"Table '{tbl}': {row_cnt:,} rows")
-        print(f"Total tables imported: {len(results)}")
+    print("\n--- Import Summary ---")
+    for tbl, row_cnt in results.items():
+        print(f"Table '{tbl}': {row_cnt:,} rows")
+    print(f"Total tables imported: {len(results)}")

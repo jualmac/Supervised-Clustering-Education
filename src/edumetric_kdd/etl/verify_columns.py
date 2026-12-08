@@ -55,30 +55,41 @@ def connect_with_fallback(db_path: str = "data/edumetric.db") -> Tuple[duckdb.Du
         raise
 
 
-def get_censo_table_columns(con: duckdb.DuckDBPyConnection) -> Dict[str, List[str]]:
+def get_yearly_table_columns(
+    con: duckdb.DuckDBPyConnection,
+    prefix: str = "censo",
+) -> Dict[str, List[str]]:
     """
-    Retrieve all 'censo_<year>' tables and their column lists in order.
+    Retrieve all '<prefix>_<year>' tables and their column lists in order.
     """
-    table_rows = con.execute("""
+    escaped_prefix = prefix.replace("'", "''")
+    table_rows = con.execute(f"""
         SELECT table_name 
         FROM information_schema.tables 
         WHERE table_schema = 'main'
-          AND table_name LIKE 'censo_%'
+          AND LOWER(table_name) LIKE LOWER('{escaped_prefix}_%')
         ORDER BY table_name;
     """).fetchall()
 
-    year_table_pattern = re.compile(r"^censo_(\d{4})$", re.IGNORECASE)
-    censo_tables = [row[0] for row in table_rows if year_table_pattern.match(row[0])]
-    censo_tables.sort(key=lambda name: int(year_table_pattern.match(name).group(1)))
+    year_table_pattern = re.compile(rf"^{re.escape(prefix)}_(\d{{4}})$", re.IGNORECASE)
+    yearly_tables = [row[0] for row in table_rows if year_table_pattern.match(row[0])]
+    yearly_tables.sort(key=lambda name: int(year_table_pattern.match(name).group(1)))
 
     table_columns: Dict[str, List[str]] = {}
-    for table in censo_tables:
+    for table in yearly_tables:
         info_rows = con.execute(f"PRAGMA table_info('{table}')").fetchall()
         # info_rows format: (cid, name, type, notnull, dflt_value, pk)
         col_names = [r[1] for r in info_rows]
         table_columns[table] = col_names
 
     return table_columns
+
+
+def get_censo_table_columns(con: duckdb.DuckDBPyConnection) -> Dict[str, List[str]]:
+    """
+    Retrieve all 'censo_<year>' tables and their column lists in order.
+    """
+    return get_yearly_table_columns(con, prefix="censo")
 
 
 def verify_censo_columns(

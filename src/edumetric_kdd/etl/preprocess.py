@@ -452,6 +452,22 @@ SAEB_MERGE_COLUMNS: List[str] = [
     "VL_OBSERVADO",
 ]
 
+AFD_MERGE_COLUMNS: List[str] = [
+    "CO_ENTIDADE",
+    "NU_ANO_CENSO",
+    "FUN_AF_CAT_1",
+    "FUN_AF_CAT_2",
+    "FUN_AF_CAT_3",
+    "FUN_AF_CAT_4",
+    "FUN_AF_CAT_5",
+]
+
+TDI_MERGE_COLUMNS: List[str] = [
+    "CO_ENTIDADE",
+    "NU_ANO_CENSO",
+    "FUN_AF_CAT_0",
+]
+
 ########################################################################################################################
 #
 # PREPROCESSING FUNCTIONS
@@ -593,6 +609,80 @@ def drop_unused_columns(df_proc: pd.DataFrame) -> pd.DataFrame:
     return df_model
 
 
+def _merge_longitudinal_indicators(
+    df_model: pd.DataFrame,
+    df_source: pd.DataFrame,
+    selected_cols: List[str],
+    prefix: str = "",
+) -> pd.DataFrame:
+    """
+    Left-merge a longitudinal school-year DataFrame onto df_model on ['CO_ENTIDADE', 'NU_ANO_CENSO'],
+    coercing keys to int64, deduplicating source keys, and optionally prefixing metric columns.
+    """
+    available_cols = [col for col in selected_cols if col in df_source.columns]
+
+    df_left = df_model.copy()
+    df_right = df_source[available_cols].copy()
+
+    for frame in (df_left, df_right):
+        frame["CO_ENTIDADE"] = pd.to_numeric(frame["CO_ENTIDADE"], errors="coerce")
+        frame["NU_ANO_CENSO"] = pd.to_numeric(frame["NU_ANO_CENSO"], errors="coerce")
+
+    df_left = df_left.dropna(subset=["CO_ENTIDADE", "NU_ANO_CENSO"]).copy()
+    df_left["CO_ENTIDADE"] = df_left["CO_ENTIDADE"].astype("int64")
+    df_left["NU_ANO_CENSO"] = df_left["NU_ANO_CENSO"].astype("int64")
+
+    df_right = df_right.dropna(subset=["CO_ENTIDADE", "NU_ANO_CENSO"]).copy()
+    df_right["CO_ENTIDADE"] = df_right["CO_ENTIDADE"].astype("int64")
+    df_right["NU_ANO_CENSO"] = df_right["NU_ANO_CENSO"].astype("int64")
+    df_right = df_right.drop_duplicates(subset=["CO_ENTIDADE", "NU_ANO_CENSO"], keep="first")
+
+    metric_cols = [col for col in df_right.columns if col not in ("CO_ENTIDADE", "NU_ANO_CENSO")]
+    for col in metric_cols:
+        df_right[col] = pd.to_numeric(df_right[col], errors="coerce").astype("float64")
+
+    if prefix:
+        rename_map = {
+            col: (col if col.startswith(prefix) else f"{prefix}{col}")
+            for col in metric_cols
+        }
+        df_right = df_right.rename(columns=rename_map)
+
+    return df_left.merge(df_right, on=["CO_ENTIDADE", "NU_ANO_CENSO"], how="left")
+
+
+def merge_censo_afd(
+    df_model: pd.DataFrame,
+    df_afd: pd.DataFrame,
+    cols_afd: Optional[List[str]] = None,
+) -> pd.DataFrame:
+    """
+    Left-merge preprocessed Censo modeling data with longitudinal AFD metrics
+    on ['CO_ENTIDADE', 'NU_ANO_CENSO'], prefixing merged metric columns with 'AFD_'.
+    """
+    selected_afd_cols = cols_afd if cols_afd is not None else AFD_MERGE_COLUMNS
+    merged = _merge_longitudinal_indicators(df_model, df_afd, selected_afd_cols, prefix="AFD_")
+    log_active_metrics({"afd_merged_rows": merged.shape[0], "afd_merged_cols": merged.shape[1]})
+    logger.info("Merged Censo + AFD dataset: %d rows x %d columns.", merged.shape[0], merged.shape[1])
+    return merged
+
+
+def merge_censo_tdi(
+    df_model: pd.DataFrame,
+    df_tdi: pd.DataFrame,
+    cols_tdi: Optional[List[str]] = None,
+) -> pd.DataFrame:
+    """
+    Left-merge preprocessed Censo modeling data with longitudinal TDI metrics
+    on ['CO_ENTIDADE', 'NU_ANO_CENSO'], prefixing merged metric columns with 'TDI_'.
+    """
+    selected_tdi_cols = cols_tdi if cols_tdi is not None else TDI_MERGE_COLUMNS
+    merged = _merge_longitudinal_indicators(df_model, df_tdi, selected_tdi_cols, prefix="TDI_")
+    log_active_metrics({"tdi_merged_rows": merged.shape[0], "tdi_merged_cols": merged.shape[1]})
+    logger.info("Merged Censo + TDI dataset: %d rows x %d columns.", merged.shape[0], merged.shape[1])
+    return merged
+
+
 def merge_censo_saeb(
     df_model: pd.DataFrame,
     df_saeb: pd.DataFrame,
@@ -603,24 +693,7 @@ def merge_censo_saeb(
     on ['CO_ENTIDADE', 'NU_ANO_CENSO'].
     """
     selected_saeb_cols = cols_saeb if cols_saeb is not None else SAEB_MERGE_COLUMNS
-    available_saeb_cols = [col for col in selected_saeb_cols if col in df_saeb.columns]
-
-    df_left = df_model.copy()
-    df_right = df_saeb[available_saeb_cols].copy()
-
-    df_left["CO_ENTIDADE"] = pd.to_numeric(df_left["CO_ENTIDADE"], errors="coerce")
-    df_left["NU_ANO_CENSO"] = pd.to_numeric(df_left["NU_ANO_CENSO"], errors="coerce")
-    df_left = df_left.dropna(subset=["CO_ENTIDADE", "NU_ANO_CENSO"]).copy()
-    df_left["CO_ENTIDADE"] = df_left["CO_ENTIDADE"].astype("int64")
-    df_left["NU_ANO_CENSO"] = df_left["NU_ANO_CENSO"].astype("int64")
-
-    df_right["CO_ENTIDADE"] = pd.to_numeric(df_right["CO_ENTIDADE"], errors="coerce")
-    df_right["NU_ANO_CENSO"] = pd.to_numeric(df_right["NU_ANO_CENSO"], errors="coerce")
-    df_right = df_right.dropna(subset=["CO_ENTIDADE", "NU_ANO_CENSO"]).copy()
-    df_right["CO_ENTIDADE"] = df_right["CO_ENTIDADE"].astype("int64")
-    df_right["NU_ANO_CENSO"] = df_right["NU_ANO_CENSO"].astype("int64")
-
-    merged = df_left.merge(df_right, on=["CO_ENTIDADE", "NU_ANO_CENSO"], how="left")
+    merged = _merge_longitudinal_indicators(df_model, df_saeb, selected_saeb_cols, prefix="")
     log_active_metrics({"merged_rows": merged.shape[0], "merged_cols": merged.shape[1]})
     logger.info("Merged Censo + SAEB dataset: %d rows x %d columns.", merged.shape[0], merged.shape[1])
     return merged
@@ -629,6 +702,8 @@ def merge_censo_saeb(
 def preprocess_modeling_data(
     df_censo: pd.DataFrame,
     df_saeb: Optional[pd.DataFrame] = None,
+    df_afd: Optional[pd.DataFrame] = None,
+    df_tdi: Optional[pd.DataFrame] = None,
 ) -> pd.DataFrame:
     """
     Execute the complete preprocessing and feature engineering pipeline from notebooks/df_modeling.ipynb.
@@ -636,6 +711,8 @@ def preprocess_modeling_data(
     Args:
         df_censo: Raw DataFrame queried from 'censo_consolidado'.
         df_saeb: Optional longitudinal DataFrame queried from 'saeb'. When provided, left-merges SAEB metrics.
+        df_afd: Optional longitudinal DataFrame queried from 'afd_consolidado'.
+        df_tdi: Optional longitudinal DataFrame queried from 'tdi_consolidado'.
 
     Returns:
         Preprocessed modeling DataFrame ready for downstream encoding/modeling.
@@ -646,6 +723,12 @@ def preprocess_modeling_data(
     df_proc = compute_school_days(df_proc)
     df_proc = engineer_grouped_features(df_proc)
     df_model = drop_unused_columns(df_proc)
+
+    if df_afd is not None and not df_afd.empty:
+        df_model = merge_censo_afd(df_model, df_afd)
+
+    if df_tdi is not None and not df_tdi.empty:
+        df_model = merge_censo_tdi(df_model, df_tdi)
 
     if df_saeb is not None and not df_saeb.empty:
         df_model = merge_censo_saeb(df_model, df_saeb)

@@ -19,11 +19,19 @@ from typing import Optional, Sequence, Tuple, Union
 import pandas as pd
 from sklearn.model_selection import GroupShuffleSplit
 
-from edumetric_kdd.etl.data_io import load_censo_consolidado, load_saeb, save_dataframe_to_db
+from edumetric_kdd.etl.data_io import (
+    load_afd,
+    load_censo_consolidado,
+    load_saeb,
+    load_tdi,
+    save_dataframe_to_db,
+)
 from edumetric_kdd.etl.db_make import build_database, ensure_duckdb_exists, table_exists
 from edumetric_kdd.etl.preprocess import (
+    AFD_MERGE_COLUMNS,
     CENSO_MODELING_YEARS,
     SAEB_MERGE_COLUMNS,
+    TDI_MERGE_COLUMNS,
     preprocess_modeling_data,
 )
 from edumetric_kdd.observability.mlflow_sevice import (
@@ -57,6 +65,8 @@ def run_data_pipeline(
     track_mlflow: bool = True,
     experiment_name: str = "edumetric",
     mlflow_tracking_uri: Optional[str] = None,
+    afd_dir: str = "data/Docente/",
+    tdi_dir: str = "data/Distor/",
 ) -> pd.DataFrame:
     """
     Execute the complete ETL data pipeline and return the preprocessed modeling DataFrame.
@@ -67,7 +77,7 @@ def run_data_pipeline(
         saeb_file: Path to the raw SAEB/IDEB .xlsx file (used if raw import is needed).
         years: Census years to load from 'censo_consolidado'.
         target_column: Target SAEB column to retain and filter non-null rows on (default: 'VL_NOTA_MEDIA').
-        run_raw_import: Force raw Censo & SAEB ingestion and Censo aggregation before preprocessing.
+        run_raw_import: Force raw Censo, SAEB, AFD & TDI ingestion and consolidation before preprocessing.
         recreate_db: Delete and recreate the DuckDB database from scratch before running ETL.
         verify_columns: Verify Censo column schemas during raw database build.
         save_to_db: Persist the resulting modeling DataFrame into DuckDB.
@@ -76,9 +86,11 @@ def run_data_pipeline(
         track_mlflow: Whether to track pipeline parameters and metrics in MLflow.
         experiment_name: MLflow experiment name.
         mlflow_tracking_uri: Optional MLflow tracking URI (defaults to MLFLOW_TRACKING_URI or local SQLite).
+        afd_dir: Path to raw AFD_ESCOLAS_<year>.xlsx files (used if raw import is needed).
+        tdi_dir: Path to raw TDI_ESCOLAS_<year>.xlsx files (used if raw import is needed).
 
     Returns:
-        pd.DataFrame containing the curated, feature-engineered modeling dataset merged with SAEB/IDEB.
+        pd.DataFrame containing the curated, feature-engineered modeling dataset merged with AFD, TDI, and SAEB/IDEB.
     """
     start_time: float = time.perf_counter()
 
@@ -118,10 +130,14 @@ def run_data_pipeline(
         # Check required base tables and build raw database when needed;
         has_censo: bool = table_exists("censo_consolidado", db_path=db_path)
         has_saeb: bool = table_exists("saeb", db_path=db_path)
+        has_afd: bool = table_exists("afd_consolidado", db_path=db_path)
+        has_tdi: bool = table_exists("tdi_consolidado", db_path=db_path)
 
-        if run_raw_import or recreate_db or not has_censo or not has_saeb:
+        if run_raw_import or recreate_db or not has_censo or not has_saeb or not has_afd or not has_tdi:
             do_censo: bool = run_raw_import or recreate_db or not has_censo
             do_saeb: bool = run_raw_import or recreate_db or not has_saeb
+            do_afd: bool = run_raw_import or recreate_db or not has_afd
+            do_tdi: bool = run_raw_import or recreate_db or not has_tdi
             build_database(
                 db_path=db_path,
                 censo_dir=censo_dir,
@@ -131,6 +147,12 @@ def run_data_pipeline(
                 import_saeb=do_saeb,
                 aggregate_censo=do_censo,
                 verify_columns=verify_columns,
+                afd_dir=afd_dir,
+                tdi_dir=tdi_dir,
+                import_afd=do_afd,
+                import_tdi=do_tdi,
+                aggregate_afd=do_afd,
+                aggregate_tdi=do_tdi,
             )
 
         # Connect and run ETL read -> transform -> optional write;
@@ -139,7 +161,14 @@ def run_data_pipeline(
         try:
             df_censo: pd.DataFrame = load_censo_consolidado(db_handler=db_handler, years=years)
             df_saeb: pd.DataFrame = load_saeb(db_handler=db_handler, columns=SAEB_MERGE_COLUMNS)
-            df_model: pd.DataFrame = preprocess_modeling_data(df_censo=df_censo, df_saeb=df_saeb)
+            df_afd: pd.DataFrame = load_afd(db_handler=db_handler, columns=AFD_MERGE_COLUMNS)
+            df_tdi: pd.DataFrame = load_tdi(db_handler=db_handler, columns=TDI_MERGE_COLUMNS)
+            df_model: pd.DataFrame = preprocess_modeling_data(
+                df_censo=df_censo,
+                df_saeb=df_saeb,
+                df_afd=df_afd,
+                df_tdi=df_tdi,
+            )
 
             # Drop non-target SAEB metric columns to prevent target leakage;
             saeb_metric_cols = [
@@ -164,6 +193,8 @@ def run_data_pipeline(
             if track_mlflow:
                 metrics: dict[str, float | int] = {
                     "raw_saeb_rows": df_saeb.shape[0],
+                    "raw_afd_rows": df_afd.shape[0],
+                    "raw_tdi_rows": df_tdi.shape[0],
                     "final_rows": df_model.shape[0],
                     "final_cols": df_model.shape[1],
                     "unique_schools": int(df_model["CO_ENTIDADE"].nunique()),

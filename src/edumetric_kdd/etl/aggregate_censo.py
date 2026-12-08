@@ -11,11 +11,11 @@ import argparse
 import os
 import sys
 from pathlib import Path
-from typing import Dict, List, Set
+from typing import Dict, List, Optional, Set
 
 import duckdb
 
-from edumetric_kdd.etl.verify_columns import get_censo_table_columns
+from edumetric_kdd.etl.verify_columns import get_yearly_table_columns
 from edumetric_kdd.util.util import configure_logging
 
 logger = configure_logging(__name__, log_file="logs/aggregation.log")
@@ -45,22 +45,27 @@ def get_common_columns_ordered(
     return ordered_common
 
 
-def aggregate_censo_tables(
+def aggregate_yearly_tables(
     db_path: str = "data/edumetric.db",
-    target_table: str = "censo_consolidado",
+    table_prefix: str = "censo",
+    target_table: Optional[str] = None,
+    reference_table: Optional[str] = None,
     storage_compatibility_version: str = "v1.0.0",
 ) -> Dict[str, int]:
     """
-    Aggregate all censo_<year> tables into a single consolidated table with common columns.
-    
+    Aggregate all '<table_prefix>_<year>' tables into a single consolidated table with common columns.
+
     Args:
         db_path: Path to DuckDB database file.
-        target_table: Target table name for the aggregated data.
+        table_prefix: Prefix of yearly tables to consolidate (e.g. 'censo', 'afd', 'tdi').
+        target_table: Target table name for the aggregated data (defaults to '<table_prefix>_consolidado').
+        reference_table: Optional reference table whose column order is preserved.
         storage_compatibility_version: Storage layout compatibility version.
-        
+
     Returns:
         Dictionary with verification metrics (row count, column count, per-year counts).
     """
+    resolved_target = target_table or f"{table_prefix}_consolidado"
     config = {}
     if storage_compatibility_version:
         config["storage_compatibility_version"] = storage_compatibility_version
@@ -70,14 +75,16 @@ def aggregate_censo_tables(
 
     try:
         # 1. Discover tables and common columns
-        table_columns = get_censo_table_columns(con)
+        table_columns = get_yearly_table_columns(con, prefix=table_prefix)
         if not table_columns:
-            raise RuntimeError(f"No 'censo_<year>' tables found in {db_path}.")
+            raise RuntimeError(f"No '{table_prefix}_<year>' tables found in {db_path}.")
 
-        ordered_common_cols = get_common_columns_ordered(table_columns, reference_table="censo_2015")
+        resolved_ref = reference_table or list(table_columns.keys())[0]
+        ordered_common_cols = get_common_columns_ordered(table_columns, reference_table=resolved_ref)
         logger.info(
-            "Found %d censo tables (%s) with %d common columns.",
+            "Found %d %s tables (%s) with %d common columns.",
             len(table_columns),
+            table_prefix,
             ", ".join(table_columns.keys()),
             len(ordered_common_cols),
         )
@@ -109,15 +116,15 @@ def aggregate_censo_tables(
             select_queries.append(f'SELECT {", ".join(table_select_cols)} FROM "{table}"')
 
         union_sql = " UNION ALL\n".join(select_queries)
-        create_sql = f'CREATE OR REPLACE TABLE "{target_table}" AS\n{union_sql};'
+        create_sql = f'CREATE OR REPLACE TABLE "{resolved_target}" AS\n{union_sql};'
 
-        logger.info("Executing CREATE OR REPLACE TABLE '%s'...", target_table)
+        logger.info("Executing CREATE OR REPLACE TABLE '%s'...", resolved_target)
         con.execute(create_sql)
-        logger.info("Table '%s' created successfully.", target_table)
+        logger.info("Table '%s' created successfully.", resolved_target)
 
         # 4. Verification
-        total_rows = con.execute(f'SELECT COUNT(*) FROM "{target_table}"').fetchone()[0]
-        col_count = len(con.execute(f'PRAGMA table_info("{target_table}")').fetchall())
+        total_rows = con.execute(f'SELECT COUNT(*) FROM "{resolved_target}"').fetchone()[0]
+        col_count = len(con.execute(f'PRAGMA table_info("{resolved_target}")').fetchall())
 
         # Expected row counts per year
         expected_counts = {}
@@ -126,7 +133,7 @@ def aggregate_censo_tables(
 
         actual_year_counts = con.execute(f"""
             SELECT NU_ANO_CENSO, COUNT(*) 
-            FROM "{target_table}" 
+            FROM "{resolved_target}" 
             GROUP BY NU_ANO_CENSO 
             ORDER BY NU_ANO_CENSO
         """).fetchall()
@@ -145,6 +152,31 @@ def aggregate_censo_tables(
         }
     finally:
         con.close()
+
+
+def aggregate_censo_tables(
+    db_path: str = "data/edumetric.db",
+    target_table: str = "censo_consolidado",
+    storage_compatibility_version: str = "v1.0.0",
+) -> Dict[str, int]:
+    """
+    Aggregate all censo_<year> tables into a single consolidated table with common columns.
+    
+    Args:
+        db_path: Path to DuckDB database file.
+        target_table: Target table name for the aggregated data.
+        storage_compatibility_version: Storage layout compatibility version.
+        
+    Returns:
+        Dictionary with verification metrics (row count, column count, per-year counts).
+    """
+    return aggregate_yearly_tables(
+        db_path=db_path,
+        table_prefix="censo",
+        target_table=target_table,
+        reference_table="censo_2015",
+        storage_compatibility_version=storage_compatibility_version,
+    )
 
 
 ########################################################################################################################

@@ -85,8 +85,8 @@ def test_frequency_encoder_and_encoding_pipeline(synthetic_modeling_df: pd.DataF
     assert isinstance(X_te_enc, pd.DataFrame)
     assert list(X_tr_enc.columns) == list(X_te_enc.columns)
     assert X_tr_enc.shape[1] < 150
-    assert "CO_MUNICIPIO" in X_tr_enc.columns
-    assert "CO_DISTRITO" in X_tr_enc.columns
+    for expected_col in ("AFD_FUN_AF_CAT_1", "TDI_FUN_AF_CAT_0"):
+        assert expected_col in X_tr_enc.columns
     assert not X_tr_enc.isna().any().any()
     assert not X_te_enc.isna().any().any()
 
@@ -94,10 +94,10 @@ def test_frequency_encoder_and_encoding_pipeline(synthetic_modeling_df: pd.DataF
 def test_feature_config_loading_and_deactivation(tmp_path: Path) -> None:
     """Verify features.toml loads expected groups and supports commenting out features."""
     assert FEATURES_CONFIG_PATH.is_file()
-    assert len(HIGH_CARDINALITY_COLS) == 2
-    assert len(LOW_CARDINALITY_CATEGORICAL_COLS) == 34
-    assert len(NUMERICAL_COLS) == 26
-    assert len(ACTIVE_FEATURES) == 62
+    assert len(HIGH_CARDINALITY_COLS) == 0
+    assert len(LOW_CARDINALITY_CATEGORICAL_COLS) == 32
+    assert len(NUMERICAL_COLS) == 32
+    assert len(ACTIVE_FEATURES) == 64
 
     custom_cfg = tmp_path / "features.toml"
     custom_cfg.write_text(

@@ -80,10 +80,15 @@ def test_preprocess_sentinels_dates_and_cohort_filters(
     try:
         df_censo = db.run("SELECT * FROM censo_consolidado")["result"]
         df_saeb = db.run("SELECT * FROM saeb")["result"]
+        df_afd = db.run("SELECT * FROM afd_consolidado")["result"]
+        df_tdi = db.run("SELECT * FROM tdi_consolidado")["result"]
     finally:
         db.close()
 
-    df_proc = preprocess_modeling_data(df_censo=df_censo, df_saeb=df_saeb)
+    assert len(df_afd) == 160
+    assert len(df_tdi) == 160
+
+    df_proc = preprocess_modeling_data(df_censo=df_censo, df_saeb=df_saeb, df_afd=df_afd, df_tdi=df_tdi)
 
     retained_ids = set(df_proc["CO_ENTIDADE"].unique())
     assert retained_ids == raw_censo_and_saeb_files["valid_school_ids"]
@@ -117,6 +122,14 @@ def test_preprocess_sentinels_dates_and_cohort_filters(
     assert float(s5_2019["PROP_SALAS_CLIMATIZADAS"].iloc[0]) == 0.0
     assert float(s5_2019["PROP_SALAS_ACESSIVEIS"].iloc[0]) == 0.0
 
+    # AFD & TDI '--' sentinels parsed to NaN while valid rows stay populated
+    s6_2023 = df_proc[(df_proc["CO_ENTIDADE"] == 10000006) & (df_proc["NU_ANO_CENSO"] == 2023)]
+    assert pd.isna(s6_2023["AFD_FUN_AF_CAT_1"].iloc[0])
+    assert pd.isna(s6_2023["TDI_FUN_AF_CAT_0"].iloc[0])
+    s1_2023 = df_proc[(df_proc["CO_ENTIDADE"] == 10000001) & (df_proc["NU_ANO_CENSO"] == 2023)]
+    assert float(s1_2023["AFD_FUN_AF_CAT_1"].iloc[0]) == 46.0
+    assert float(s1_2023["TDI_FUN_AF_CAT_0"].iloc[0]) == 6.0
+
 
 def test_run_data_pipeline_and_leak_free_split(populated_test_db: str) -> None:
     """Verify end-to-end ETL execution, target leakage removal, DB persistence, and GroupShuffleSplit."""
@@ -131,6 +144,15 @@ def test_run_data_pipeline_and_leak_free_split(populated_test_db: str) -> None:
     assert len(df_model) == 159
     for leak_col in ("VL_NOTA_MATEMATICA", "VL_NOTA_PORTUGUES", "VL_INDICADOR_REND", "VL_OBSERVADO"):
         assert leak_col not in df_model.columns
+    for new_col in (
+        "AFD_FUN_AF_CAT_1",
+        "AFD_FUN_AF_CAT_2",
+        "AFD_FUN_AF_CAT_3",
+        "AFD_FUN_AF_CAT_4",
+        "AFD_FUN_AF_CAT_5",
+        "TDI_FUN_AF_CAT_0",
+    ):
+        assert new_col in df_model.columns
     assert "VL_NOTA_MEDIA" in df_model.columns
     assert df_model["VL_NOTA_MEDIA"].notna().all()
 

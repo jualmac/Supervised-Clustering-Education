@@ -5,8 +5,10 @@ databases (`data/edumetric.db`, `data/mlflow.db`) and `./mlruns/` are never touc
 """
 import os
 import sys
+import zipfile
 from pathlib import Path
-from typing import Dict
+from typing import Dict, List, Sequence
+from xml.sax.saxutils import escape
 
 import matplotlib
 
@@ -18,8 +20,8 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from edumetric_kdd.etl.aggregate_censo import aggregate_censo_tables
-from edumetric_kdd.etl.data_io import import_censo_csvs
+from edumetric_kdd.etl.aggregate_censo import aggregate_censo_tables, aggregate_yearly_tables
+from edumetric_kdd.etl.data_io import import_afd_xlsx, import_censo_csvs, import_tdi_xlsx
 from edumetric_kdd.etl.db_make import create_duckdb_database
 from edumetric_kdd.etl.preprocess import COLS_TRATAMENTO_LIXO, SELECTED_CENSO_COLUMNS
 from edumetric_kdd.pipelines.pipeline_encoding import ALL_CATEGORICAL_COLS
@@ -152,31 +154,127 @@ def _build_raw_censo_row(
     return row
 
 
+def _write_minimal_inep_xlsx(
+    path: Path,
+    header_row: int,
+    columns: Sequence[str],
+    data_rows: Sequence[Sequence[object]],
+) -> None:
+    """Write a minimal INEP-format .xlsx workbook using only the Python standard library."""
+    def _col_letter(idx: int) -> str:
+        res = ""
+        idx += 1
+        while idx:
+            idx, rem = divmod(idx - 1, 26)
+            res = chr(65 + rem) + res
+        return res
+
+    rows_by_num: Dict[int, Sequence[object]] = {
+        1: ["Ministério da Educação"],
+        header_row: columns,
+    }
+    for offset, row_vals in enumerate(data_rows, start=1):
+        rows_by_num[header_row + offset] = row_vals
+
+    sheet_rows: List[str] = []
+    for r_num in sorted(rows_by_num.keys()):
+        cells: List[str] = []
+        for c_idx, val in enumerate(rows_by_num[r_num]):
+            if val is None:
+                continue
+            ref = f"{_col_letter(c_idx)}{r_num}"
+            cells.append(f'<c r="{ref}" t="inlineStr"><is><t>{escape(str(val))}</t></is></c>')
+        sheet_rows.append(f'<row r="{r_num}">{"".join(cells)}</row>')
+
+    sheet_xml = (
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+        f'<sheetData>{"".join(sheet_rows)}</sheetData></worksheet>'
+    )
+    wb_xml = (
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" '
+        'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
+        '<sheets><sheet name="ESCOLAS" sheetId="1" r:id="rId1"/></sheets></workbook>'
+    )
+    wb_rels = (
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+        '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>'
+        '</Relationships>'
+    )
+    root_rels = (
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+        '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>'
+        '</Relationships>'
+    )
+    ct_xml = (
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+        '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
+        '<Default Extension="xml" ContentType="application/xml"/>'
+        '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>'
+        '<Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>'
+        '</Types>'
+    )
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("[Content_Types].xml", ct_xml)
+        z.writestr("_rels/.rels", root_rels)
+        z.writestr("xl/workbook.xml", wb_xml)
+        z.writestr("xl/_rels/workbook.xml.rels", wb_rels)
+        z.writestr("xl/worksheets/sheet1.xml", sheet_xml)
+
+
 @pytest.fixture
 def raw_censo_and_saeb_files(tmp_path: Path):
     """
-    Create raw Censo_<year>.csv files (2019, 2022, 2023, 2025) and longitudinal SAEB DataFrame.
+    Create raw Censo_<year>.csv files (2019, 2022, 2023, 2025), longitudinal SAEB DataFrame,
+    and yearly AFD_ESCOLAS_<year>.xlsx / TDI_ESCOLAS_<year>.xlsx workbooks (2019, 2021, 2023, 2025).
     Includes 40 valid public active regular schools + 8 invalid schools to test cohort filtering.
     """
     censo_dir = tmp_path / "censo"
+    afd_dir = tmp_path / "afd"
+    tdi_dir = tmp_path / "tdi"
     censo_dir.mkdir(parents=True, exist_ok=True)
+    afd_dir.mkdir(parents=True, exist_ok=True)
+    tdi_dir.mkdir(parents=True, exist_ok=True)
     years = (2019, 2022, 2023, 2025)
     rng = np.random.default_rng(42)
+
+    afd_cols = [
+        "NU_ANO_CENSO", "NO_REGIAO", "SG_UF", "CO_MUNICIPIO", "NO_MUNICIPIO",
+        "CO_ENTIDADE", "NO_ENTIDADE", "NO_CATEGORIA", "NO_DEPENDENCIA",
+        "FUN_AF_CAT_1", "FUN_AF_CAT_2", "FUN_AF_CAT_3", "FUN_AF_CAT_4", "FUN_AF_CAT_5",
+    ]
+    tdi_cols = [
+        "NU_ANO_CENSO", "NO_REGIAO", "SG_UF", "CO_MUNICIPIO", "NO_MUNICIPIO",
+        "CO_ENTIDADE", "NO_ENTIDADE", "NO_CATEGORIA", "NO_DEPENDENCIA",
+        "FUN_AF_CAT_0",
+    ]
 
     saeb_rows = []
     for year in years:
         year_rows = []
+        afd_rows: List[List[object]] = []
+        tdi_rows: List[List[object]] = []
+        target_year = 2021 if year == 2022 else year
+
         for s_idx in range(40):
             r = _build_raw_censo_row(s_idx, year)
             year_rows.append(r)
 
-            saeb_year = 2021 if year == 2022 else year
+            saeb_year = target_year
+            afd_cat1 = round(45.0 + (s_idx % 40), 1)
+            tdi_af = round(5.0 + (s_idx % 20), 1)
             target_val = (
                 4.1
                 + 0.45 * float(r["IN_ESGOTO_REDE_PUBLICA"])
                 + 0.35 * float(r["IN_LABORATORIO_CIENCIAS"])
                 + 0.05 * float(r["QT_SALAS_UTILIZADAS"])
                 + 0.25 * float(r["IN_QUADRA_ESPORTES"])
+                + 0.01 * afd_cat1
+                - 0.02 * tdi_af
                 + float(rng.normal(0, 0.12))
             )
             saeb_rows.append({
@@ -188,6 +286,44 @@ def raw_censo_and_saeb_files(tmp_path: Path):
                 "VL_INDICADOR_REND": 0.91,
                 "VL_OBSERVADO": round(target_val * 0.91, 2),
             })
+
+            # Inject '--' sentinel for school 6 in 2023 to verify sentinel -> NaN parsing
+            if s_idx == 6 and target_year == 2023:
+                afd_vals = ["--", "--", "--", "--", "--"]
+                tdi_val: object = "--"
+            else:
+                afd_vals = [
+                    afd_cat1,
+                    round(10.0, 1),
+                    round(20.0, 1),
+                    round(5.0, 1),
+                    round(max(0.0, 100.0 - afd_cat1 - 35.0), 1),
+                ]
+                tdi_val = tdi_af
+
+            base_meta = [
+                target_year, "Norte", "RO", int(r["CO_MUNICIPIO"]), "Municipio Teste",
+                int(r["CO_ENTIDADE"]), f"ESCOLA {s_idx}", "Urbana", "Estadual",
+            ]
+            afd_rows.append(base_meta + afd_vals)
+            tdi_rows.append(base_meta + [tdi_val])
+
+        # Trailing footnote row that ingestion must filter out
+        afd_rows.append(["Fonte: Censo Escolar/INEP", None, None])
+        tdi_rows.append(["Fonte: Censo Escolar/INEP", None, None])
+
+        _write_minimal_inep_xlsx(
+            afd_dir / f"AFD_ESCOLAS_{target_year}.xlsx",
+            header_row=11,
+            columns=afd_cols,
+            data_rows=afd_rows,
+        )
+        _write_minimal_inep_xlsx(
+            tdi_dir / f"TDI_ESCOLAS_{target_year}.xlsx",
+            header_row=9,
+            columns=tdi_cols,
+            data_rows=tdi_rows,
+        )
 
         # Add invalid schools that must be filtered out:
         # 40-41: Private schools (TP_DEPENDENCIA=4)
@@ -214,6 +350,8 @@ def raw_censo_and_saeb_files(tmp_path: Path):
     df_saeb = pd.DataFrame(saeb_rows)
     return {
         "censo_dir": str(censo_dir),
+        "afd_dir": str(afd_dir),
+        "tdi_dir": str(tdi_dir),
         "df_saeb": df_saeb,
         "valid_school_ids": {10000000 + i for i in range(40)},
         "invalid_school_ids": {10000000 + i for i in range(40, 48)},
@@ -222,13 +360,19 @@ def raw_censo_and_saeb_files(tmp_path: Path):
 
 @pytest.fixture
 def populated_test_db(tmp_path: Path, raw_censo_and_saeb_files) -> str:
-    """Create an isolated DuckDB database populated with censo_<year>, censo_consolidado, and saeb."""
+    """Create an isolated DuckDB database populated with censo, afd, tdi, and saeb tables."""
     db_path = str(tmp_path / "test_edumetric.db")
     conn = create_duckdb_database(path=db_path, recreate=True)
     conn.close()
 
     import_censo_csvs(csv_dir=raw_censo_and_saeb_files["censo_dir"], db_path=db_path)
     aggregate_censo_tables(db_path=db_path, target_table="censo_consolidado")
+
+    import_afd_xlsx(afd_dir=raw_censo_and_saeb_files["afd_dir"], db_path=db_path)
+    aggregate_yearly_tables(db_path=db_path, table_prefix="afd", target_table="afd_consolidado")
+
+    import_tdi_xlsx(tdi_dir=raw_censo_and_saeb_files["tdi_dir"], db_path=db_path)
+    aggregate_yearly_tables(db_path=db_path, table_prefix="tdi", target_table="tdi_consolidado")
 
     db_conn = DBConnection(path=db_path, read_only=False)
     try:
@@ -323,6 +467,12 @@ def synthetic_modeling_df() -> pd.DataFrame:
                 "QT_INTEGRACAO_COMUNIDADE": float(s % 3),
                 "PROP_SALAS_CLIMATIZADAS": prop_clim,
                 "PROP_SALAS_ACESSIVEIS": float((s % 3) / 2.0),
+                "AFD_FUN_AF_CAT_1": float(40.0 + (s % 40)),
+                "AFD_FUN_AF_CAT_2": 10.0,
+                "AFD_FUN_AF_CAT_3": 20.0,
+                "AFD_FUN_AF_CAT_4": 5.0,
+                "AFD_FUN_AF_CAT_5": float(max(0.0, 25.0 - (s % 25))),
+                "TDI_FUN_AF_CAT_0": float(5.0 + (s % 20)),
             }
             target = (
                 4.3
