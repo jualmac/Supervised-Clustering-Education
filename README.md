@@ -1,15 +1,20 @@
-# EduMetric-KDD
+# Supervised Clustering in Brazilian Public Schools
 
-**Knowledge Discovery in Databases (KDD) and Machine Learning pipeline for analyzing Brazilian public basic education
-infrastructure and academic performance.**
+This project implements a Knowledge Discovery in Databases (KDD) and Machine Learning pipeline to analyze the
+relationship between infrastructure and academic performance in Brazilian public basic education, using multi-year
+national microdata from INEP's Censo Escolar (2015–2025) and SAEB/IDEB school-level evaluations. Raw records are
+ingested into a `DuckDB` database and processed through `sklearn` Pipelines for domain-specific cleaning and feature
+engineering while preventing data leakage. 
 
-EduMetric-KDD ingests multi-year national microdata from **INEP's Censo Escolar** (2015–2025) and **SAEB/IDEB**
-school-level evaluations into an embedded **DuckDB** analytical database, applies domain-specific cleaning and feature
-engineering, and prepares leak-free datasets for predictive modeling, clustering, and interpretability tracked with
-**MLflow**.
+The main technique used is a Supervised Clustering approach, that is, supervised regression models are trained on
+labeled data to learn how school infrastructure features predict continuous academic performance outcomes, and `SHAP`
+(SHapley Additive exPlanations) values are extracted to quantify each feature's individual contribution to those
+predictions. Applying a clustering technique to these `SHAP` values groups schools by how infrastructure drives academic
+performance rather than by raw feature similarity alone, with all modeling, clustering, and interpretability experiments
+tracked in `MLflow`;
 
 Developed at the **Institute of Informatics, Federal University of Rio Grande do Sul (UFRGS)** for the CMP259: Knowledge
-Discovery in Databases (KDD) ministered by Profa. Karin Becker in the 2026/2 semester.
+Discovery in Databases (KDD) class, ministered by Profa. Karin Becker in the 2026/2 semester;
 
 ---
 
@@ -57,22 +62,24 @@ flowchart LR
 
 ### Core Capabilities
 
-- **Automated DuckDB Ingestion (`src/edumetric_kdd/etl/`)**: Imports raw Latin-1 `;`-delimited Censo Escolar CSVs into yearly tables
-  (`censo_<year>`), streams large INEP SAEB/IDEB `.xlsx` workbooks directly via `zipfile` + `ElementTree.iterparse` into
-  a longitudinal `saeb` table, verifies schema drift across years, and consolidates common columns into
-  `censo_consolidado`.
-- **Domain-Specific Preprocessing (`src/edumetric_kdd/etl/preprocess.py`)**: Filters for active, regular, regulated public schools
-  present across all modeling years, handles INEP sentinel values, aligns 2022 census records as a 2021 proxy for the
-  COVID-19 pandemic gap, computes school-year duration, and aggregates raw binary/count flags into 22 structured count
-  features plus proportion and composite indicators.
-- **Leak-Free Longitudinal Splitting (`src/edumetric_kdd/pipelines/pipeline_data.py`)**: Drops non-target SAEB metrics to avoid target
-  leakage and uses `GroupShuffleSplit` grouped by school ID (`CO_ENTIDADE`) so the same school never appears in both
-  train and test sets across different years.
-- **Scikit-Learn Preprocessing (`src/edumetric_kdd/pipelines/pipeline_encoding.py`)**: Provides a pandas-output `ColumnTransformer`
-  with median imputation + `StandardScaler` for numerical features, leak-free `FrequencyEncoder` + `StandardScaler` for
-  high-cardinality geographic IDs, and constant imputation + `OneHotEncoder` for categorical features.
-- **Experiment Observability (`src/edumetric_kdd/observability/`)**: Wraps MLflow tracking (`MLFlowHandler`) with automatic fallback
-  to a local SQLite backend (`data/mlflow.db`) or a containerized MLflow server (`docker/Dockerfile.mlflow`).
+- **Automated DuckDB Ingestion (`src/edumetric_kdd/etl/`)**: Imports raw Latin-1 `;`-delimited Censo Escolar CSVs into
+  yearly tables (`censo_<year>`), streams large INEP SAEB/IDEB `.xlsx` workbooks directly via `zipfile` +
+  `ElementTree.iterparse` into a longitudinal `saeb` table, verifies schema drift across years, and consolidates common
+  columns into `censo_consolidado`.
+- **Domain-Specific Preprocessing (`src/edumetric_kdd/etl/preprocess.py`)**: Filters for active, regular, regulated
+  public schools present across all modeling years, handles INEP sentinel values, aligns 2022 census records as a 2021
+  proxy for the COVID-19 pandemic gap, computes school-year duration, and aggregates raw binary/count flags into 22
+  structured count features plus proportion and composite indicators.
+- **Leak-Free Longitudinal Splitting (`src/edumetric_kdd/pipelines/pipeline_data.py`)**: Drops non-target SAEB metrics
+  to avoid target leakage and uses `GroupShuffleSplit` grouped by school ID (`CO_ENTIDADE`) so the same school never
+  appears in both train and test sets across different years.
+- **Scikit-Learn Preprocessing (`src/edumetric_kdd/pipelines/pipeline_encoding.py`)**: Provides a pandas-output
+  `ColumnTransformer` with median imputation + `StandardScaler` for numerical features, leak-free `FrequencyEncoder` +
+  `StandardScaler` for high-cardinality geographic IDs, and constant imputation + `OneHotEncoder` for categorical
+  features.
+- **Experiment Observability (`src/edumetric_kdd/observability/`)**: Wraps MLflow tracking (`MLFlowHandler`) with
+  automatic fallback to a local SQLite backend (`data/mlflow.db`) or a containerized MLflow server
+  (`docker/Dockerfile.mlflow`).
 
 ---
 
@@ -294,8 +301,8 @@ docker stop edumetric-mlflow && docker rm edumetric-mlflow
     spatial distribution across Brazilian states, and 2019–2025 temporal trends.
   - [`notebooks/df_modeling.ipynb`](notebooks/df_modeling.ipynb): Development notebook for the Censo + SAEB
     preprocessing logic consolidated into `src/edumetric_kdd/etl/preprocess.py`.
-- **Unit & Integration Tests** (isolated DuckDB + MLflow fixtures covering ETL, imputation, encoding, XGBoost,
-  TreeSHAP, K-Means, SkopeRules, and full CLI execution):
+- **Unit & Integration Tests** (isolated DuckDB + MLflow fixtures covering ETL, imputation, encoding, XGBoost, TreeSHAP,
+  K-Means, SkopeRules, and full CLI execution):
   ```bash
   uv run --with pytest pytest -v
   ```
@@ -387,15 +394,17 @@ The preprocessing pipeline in `src/edumetric_kdd/etl/preprocess.py` applies the 
   `src/edumetric_kdd/etl/aggregate_censo.py`)
 - [x] Preprocessing, feature engineering, and SAEB merge (`src/edumetric_kdd/etl/preprocess.py`)
 - [x] End-to-end ETL pipeline and leak-free `GroupShuffleSplit` (`src/edumetric_kdd/pipelines/pipeline_data.py`)
-- [x] MLflow observability wrapper and MLflow Dockerfile (`src/edumetric_kdd/observability/`, `docker/Dockerfile.mlflow`)
-- [x] Scikit-learn `ColumnTransformer` encoding & domain imputation pipelines (`src/edumetric_kdd/pipelines/pipeline_encoding.py`,
-  `src/edumetric_kdd/pipelines/pipeline_imputation.py`)
-- [x] XGBoost regression training, Optuna + `GroupKFold` tuning, and evaluation (`src/edumetric_kdd/models/regression_xgboost.py`,
-  `src/edumetric_kdd/pipelines/pipeline_training.py`)
+- [x] MLflow observability wrapper and MLflow Dockerfile (`src/edumetric_kdd/observability/`,
+  `docker/Dockerfile.mlflow`)
+- [x] Scikit-learn `ColumnTransformer` encoding & domain imputation pipelines
+  (`src/edumetric_kdd/pipelines/pipeline_encoding.py`, `src/edumetric_kdd/pipelines/pipeline_imputation.py`)
+- [x] XGBoost regression training, Optuna + `GroupKFold` tuning, and evaluation
+  (`src/edumetric_kdd/models/regression_xgboost.py`, `src/edumetric_kdd/pipelines/pipeline_training.py`)
 - [x] Supervised K-Means / MiniBatchKMeans SHAP clustering (`src/edumetric_kdd/models/clustering_kmeans.py`)
 - [x] Model interpretability — SHAP & SkopeRules (`src/edumetric_kdd/interpretability/`,
   `src/edumetric_kdd/pipelines/pipeline_interpretability.py`)
-- [x] Full Docker Compose stack (`docker-compose.yml`, `docker/Dockerfile.mlflow`, `docker/Dockerfile.etl`, `docker/Dockerfile.backend`, `.dockerignore`, `.env.example`)
+- [x] Full Docker Compose stack (`docker-compose.yml`, `docker/Dockerfile.mlflow`, `docker/Dockerfile.etl`,
+  `docker/Dockerfile.backend`, `.dockerignore`, `.env.example`)
 
 ---
 
