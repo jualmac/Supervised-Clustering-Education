@@ -157,6 +157,8 @@ def test_full_cli_main_end_to_end(
         "clustering/cluster_target_boxplots.png",
         "rules/cluster_skope_rules.json",
         "rules/cluster_skope_rules.md",
+        "config/features.toml",
+        "run_summary.md",
     ]:
         assert expected_artifact in artifacts, f"Missing MLflow artifact: {expected_artifact}"
 

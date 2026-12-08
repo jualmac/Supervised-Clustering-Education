@@ -19,7 +19,11 @@ import pandas as pd
 from sklearn.compose import ColumnTransformer
 
 # Pipelines & Observability
-from edumetric_kdd.observability.mlflow_sevice import MLFlowHandler, log_active_artifact
+from edumetric_kdd.observability.mlflow_sevice import (
+    MLFlowHandler,
+    log_active_artifact,
+    log_active_text,
+)
 from edumetric_kdd.pipelines.pipeline_data import run_data_pipeline, run_train_test_split
 from edumetric_kdd.pipelines.pipeline_encoding import (
     ACTIVE_FEATURES,
@@ -366,28 +370,37 @@ def main() -> None:
                 log_mlflow=track_mlflow,
             )
 
-        print("\n--- Model Evaluation ---")
         tm = reg_results["test_metrics"]
         cvm = reg_results["cv_metrics"]
         bm = reg_results["baseline_metrics"]
-        print(
-            f"Baseline Test RMSE: {bm['baseline_test_rmse']:.4f} | "
-            f"XGBoost Test RMSE: {tm['test_rmse']:.4f} | MAE: {tm['test_mae']:.4f} | "
-            f"MedAE: {tm['test_medae']:.4f} | MAPE: {tm['test_mape']:.4f} | R2: {tm['test_r2']:.4f}"
-        )
+        top5 = shap_results["importance_df"].head(5)
+        ctm = cluster_results["train_metrics"]
+        cte = cluster_results["test_metrics"]
+
+        summary_lines = [
+            "--- Model Evaluation ---",
+            (
+                f"Dataset: {len(X_train) + len(X_test):,} rows "
+                f"(Train={len(X_train):,}, Test={len(X_test):,}) | "
+                f"Active Features={len(selected_cols)}"
+                + (f" | Deactivated={dropped_cols}" if dropped_cols else "")
+            ),
+            (
+                f"Baseline Test RMSE: {bm['baseline_test_rmse']:.4f} | "
+                f"XGBoost Test RMSE: {tm['test_rmse']:.4f} | MAE: {tm['test_mae']:.4f} | "
+                f"MedAE: {tm['test_medae']:.4f} | MAPE: {tm['test_mape']:.4f} | R2: {tm['test_r2']:.4f}"
+            ),
+        ]
         if cvm:
-            print(
+            summary_lines.append(
                 f"GroupKFold ({args.cv_splits}-fold) CV RMSE: {cvm['cv_rmse_mean']:.4f} +/- {cvm['cv_rmse_std']:.4f} | "
                 f"CV R2: {cvm['cv_r2_mean']:.4f} +/- {cvm['cv_r2_std']:.4f}"
             )
-        top5 = shap_results["importance_df"].head(5)
-        print(
+        summary_lines.append(
             "Top 5 SHAP Drivers: "
             + ", ".join(f"{r.feature} ({r.mean_abs_shap:.4f})" for r in top5.itertuples())
         )
-        ctm = cluster_results["train_metrics"]
-        cte = cluster_results["test_metrics"]
-        print(
+        summary_lines.append(
             f"Clustering ({cluster_results['algorithm']}, k={cluster_results['n_clusters']}): "
             f"Train Sil={ctm.get('cluster_train_silhouette_score', float('nan')):.4f}, "
             f"CH={ctm.get('cluster_train_calinski_harabasz_score', float('nan')):.1f}, "
@@ -395,7 +408,7 @@ def main() -> None:
             f"Eta2={ctm.get('cluster_train_target_eta_squared', float('nan')):.4f}"
         )
         if cte:
-            print(
+            summary_lines.append(
                 f"Clustering Test: Sil={cte.get('cluster_test_silhouette_score', float('nan')):.4f}, "
                 f"DB={cte.get('cluster_test_davies_bouldin_score', float('nan')):.4f}, "
                 f"Eta2={cte.get('cluster_test_target_eta_squared', float('nan')):.4f}, "
@@ -403,12 +416,23 @@ def main() -> None:
             )
         if rules_results is not None:
             rm = rules_results["metrics"]
-            print(
+            summary_lines.append(
                 f"SkopeRules: {int(rm['rules_total_count'])} rules across "
                 f"{int(rm['rules_clusters_with_rules'])}/{cluster_results['n_clusters']} clusters | "
                 f"Train Prec={rm['rules_train_mean_precision']:.3f}, Lift={rm['rules_train_mean_lift']:.2f} | "
                 f"Test Prec={rm.get('rules_test_mean_precision', 0.0):.3f}, Lift={rm.get('rules_test_mean_lift', 0.0):.2f}"
             )
+
+        summary_text = "\n".join(summary_lines)
+        print(f"\n{summary_text}")
+        if track_mlflow:
+            md_lines = [
+                "# Model Evaluation Summary",
+                "",
+                *[f"- {line}" for line in summary_lines[1:]],
+                "",
+            ]
+            log_active_text("\n".join(md_lines), "run_summary.md")
 
 
 ########################################################################################################################
