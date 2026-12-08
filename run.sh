@@ -7,6 +7,14 @@ set -e
 docker compose up -d --build mlflow
 docker compose run --rm etl
 
-# Add arguments here if needed, e.g. edumetric-kdd --tune --n-trials 15 --save-to-db
-docker compose run --rm backend
+# Simple test run;
+# docker compose run --rm backend
+
+# Full run w/ better parameters;
+docker compose run --rm backend edumetric-kdd \
+  --tune --n-trials 25 \
+  --cv-splits 5 \
+  --save-to-db \
+  --random-state 42
+
 docker compose down
