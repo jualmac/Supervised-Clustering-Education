@@ -2,14 +2,22 @@
 Unit tests for domain-scale imputation (`pipeline_imputation.py`) and
 leak-free feature encoding (`pipeline_encoding.py`).
 """
+from pathlib import Path
+
 import numpy as np
 import pandas as pd
 from sklearn.base import clone
 
 from edumetric_kdd.pipelines.pipeline_data import run_train_test_split
 from edumetric_kdd.pipelines.pipeline_encoding import (
+    ACTIVE_FEATURES,
+    FEATURES_CONFIG_PATH,
     FrequencyEncoder,
+    HIGH_CARDINALITY_COLS,
+    LOW_CARDINALITY_CATEGORICAL_COLS,
+    NUMERICAL_COLS,
     NullableNumericCaster,
+    load_feature_config,
     run_encoding_pipeline,
     run_enconding_pipeline,
 )
@@ -81,3 +89,29 @@ def test_frequency_encoder_and_encoding_pipeline(synthetic_modeling_df: pd.DataF
     assert "CO_DISTRITO" in X_tr_enc.columns
     assert not X_tr_enc.isna().any().any()
     assert not X_te_enc.isna().any().any()
+
+
+def test_feature_config_loading_and_deactivation(tmp_path: Path) -> None:
+    """Verify features.toml loads expected groups and supports commenting out features."""
+    assert FEATURES_CONFIG_PATH.is_file()
+    assert len(HIGH_CARDINALITY_COLS) == 2
+    assert len(LOW_CARDINALITY_CATEGORICAL_COLS) == 34
+    assert len(NUMERICAL_COLS) == 26
+    assert len(ACTIVE_FEATURES) == 62
+
+    custom_cfg = tmp_path / "features.toml"
+    custom_cfg.write_text(
+        '[features]\n'
+        'high_cardinality = ["CO_MUNICIPIO"]\n'
+        'low_cardinality_categorical = [\n'
+        '    # "CO_REGIAO",\n'
+        '    "CO_UF",\n'
+        ']\n'
+        'numerical = ["QT_SALAS_UTILIZADAS"]\n',
+        encoding="utf-8",
+    )
+    loaded = load_feature_config(custom_cfg)
+    assert loaded["high_cardinality"] == ["CO_MUNICIPIO"]
+    assert loaded["low_cardinality_categorical"] == ["CO_UF"]
+    assert "CO_REGIAO" not in loaded["low_cardinality_categorical"]
+    assert loaded["numerical"] == ["QT_SALAS_UTILIZADAS"]

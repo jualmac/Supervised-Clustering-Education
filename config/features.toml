@@ -1,0 +1,86 @@
+# EduMetric-KDD Active Feature Configuration
+#
+# This file is the single source of truth for modeling features used across the
+# entire pipeline (domain imputation, encoding, XGBoost regression, TreeSHAP,
+# supervised K-Means clustering, and SkopeRules).
+#
+# - To DEACTIVATE a feature for testing/ablation: comment out its line with `#`.
+# - To ADD a new feature (e.g., from a new merged dataset): add its column name
+#   to the appropriate list below (ensure string categories are numerically
+#   encoded during ETL before reaching the ML pipeline).
+
+[features]
+
+# High-cardinality nominal identifiers: FrequencyEncoder -> StandardScaler
+high_cardinality = [
+    "CO_MUNICIPIO",
+    "CO_DISTRITO",
+]
+
+# Low-cardinality categorical / binary indicators: SimpleImputer(-1) -> OneHotEncoder
+low_cardinality_categorical = [
+    "CO_REGIAO",
+    "CO_UF",
+    "TP_DEPENDENCIA",
+    "TP_LOCALIZACAO",
+    "TP_LOCALIZACAO_DIFERENCIADA",
+    "TP_RESPONSAVEL_REGULAMENTACAO",
+    "IN_LOCAL_FUNC_PREDIO_ESCOLAR",
+    "TP_OCUPACAO_PREDIO_ESCOLAR",
+    "IN_PREDIO_COMPARTILHADO",
+    "IN_AGUA_POTAVEL",
+    "IN_AGUA_REDE_PUBLICA",
+    "IN_ENERGIA_REDE_PUBLICA",
+    "IN_ESGOTO_REDE_PUBLICA",
+    "IN_LIXO_SERVICO_COLETA",
+    "IN_LABORATORIO_CIENCIAS",
+    "IN_LABORATORIO_INFORMATICA",
+    "IN_QUADRA_ESPORTES",
+    "IN_QUADRA_ESPORTES_COBERTA",
+    "IN_SALA_ATENDIMENTO_ESPECIAL",
+    "IN_INTERNET_APRENDIZAGEM",
+    "TP_REDE_LOCAL",
+    "IN_BANDA_LARGA",
+    "IN_ALIMENTACAO",
+    "IN_EDUCACAO_INDIGENA",
+    "IN_EXAME_SELECAO",
+    "TP_PROPOSTA_PEDAGOGICA",
+    "TP_AEE",
+    "TP_ATIVIDADE_COMPLEMENTAR",
+    "IN_MEDIACAO_PRESENCIAL",
+    "IN_MEDIACAO_SEMIPRESENCIAL",
+    "IN_MEDIACAO_EAD",
+    "IN_EJA",
+    "IN_BIBLIOTECA_OU_LEITURA",
+    "IN_LOCAL_FUNC_PRECARIO",
+]
+
+# Continuous / count / proportion features: SimpleImputer(median) -> StandardScaler
+numerical = [
+    "QT_SALAS_UTILIZADAS",
+    "QT_DIAS_LETIVOS",
+    "QT_VINCULOS_ORGAOS",
+    "QT_FONTES_AGUA_ALT",
+    "QT_FONTES_ENERGIA_ALT",
+    "QT_DESCARTE_LIXO_PRECARIO",
+    "QT_TRATAMENTO_LIXO",
+    "QT_INFRA_ADMINISTRATIVA",
+    "QT_INFRA_HIGIENE",
+    "QT_INFRA_ALIMENTACAO",
+    "QT_INFRA_ESPORTE_LAZER",
+    "QT_INFRA_ARTES_CULTURA",
+    "QT_ITENS_ACESSIBILIDADE",
+    "QT_EQUIP_ADMIN",
+    "QT_EQUIP_AUDIOVISUAL_TOTAL",
+    "QT_PC_ALUNO_TOTAL",
+    "QT_MODALIDADES_INTERNET",
+    "QT_PROF_APOIO_OPERACIONAL",
+    "QT_PROF_SUPORTE_ESPECIALIZADO",
+    "QT_PROF_PEDAGOGICO_GESTAO",
+    "QT_MATERIAIS_PEDAGOGICOS",
+    "QT_COTAS_RESERVA",
+    "QT_ORGAOS_COLEGIADOS",
+    "QT_INTEGRACAO_COMUNIDADE",
+    "PROP_SALAS_CLIMATIZADAS",
+    "PROP_SALAS_ACESSIVEIS",
+]

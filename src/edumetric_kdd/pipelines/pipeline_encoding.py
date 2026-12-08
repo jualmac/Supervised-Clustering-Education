@@ -9,6 +9,8 @@ categorical features.
 # LIBRARIES
 #
 ########################################################################################################################
+from pathlib import Path
+import tomllib
 from typing import Optional
 
 import numpy as np
@@ -21,81 +23,54 @@ from sklearn.preprocessing import OneHotEncoder, StandardScaler
 
 ########################################################################################################################
 #
-# FEATURE GROUPS
+# FEATURE GROUPS (LOADED FROM config/features.toml)
 #
 ########################################################################################################################
-HIGH_CARDINALITY_COLS: list[str] = [
-    "CO_MUNICIPIO",
-    "CO_DISTRITO",
-]
+def _resolve_features_config_path() -> Path:
+    candidates = (
+        Path(__file__).resolve().parents[3] / "config" / "features.toml",
+        Path.cwd() / "config" / "features.toml",
+    )
+    for candidate in candidates:
+        if candidate.is_file():
+            return candidate
+    return candidates[0]
 
-LOW_CARDINALITY_CATEGORICAL_COLS: list[str] = [
-    "CO_REGIAO",
-    "CO_UF",
-    "TP_DEPENDENCIA",
-    "TP_LOCALIZACAO",
-    "TP_LOCALIZACAO_DIFERENCIADA",
-    "TP_RESPONSAVEL_REGULAMENTACAO",
-    "IN_LOCAL_FUNC_PREDIO_ESCOLAR",
-    "TP_OCUPACAO_PREDIO_ESCOLAR",
-    "IN_PREDIO_COMPARTILHADO",
-    "IN_AGUA_POTAVEL",
-    "IN_AGUA_REDE_PUBLICA",
-    "IN_ENERGIA_REDE_PUBLICA",
-    "IN_ESGOTO_REDE_PUBLICA",
-    "IN_LIXO_SERVICO_COLETA",
-    "IN_LABORATORIO_CIENCIAS",
-    "IN_LABORATORIO_INFORMATICA",
-    "IN_QUADRA_ESPORTES",
-    "IN_QUADRA_ESPORTES_COBERTA",
-    "IN_SALA_ATENDIMENTO_ESPECIAL",
-    "IN_INTERNET_APRENDIZAGEM",
-    "TP_REDE_LOCAL",
-    "IN_BANDA_LARGA",
-    "IN_ALIMENTACAO",
-    "IN_EDUCACAO_INDIGENA",
-    "IN_EXAME_SELECAO",
-    "TP_PROPOSTA_PEDAGOGICA",
-    "TP_AEE",
-    "TP_ATIVIDADE_COMPLEMENTAR",
-    "IN_MEDIACAO_PRESENCIAL",
-    "IN_MEDIACAO_SEMIPRESENCIAL",
-    "IN_MEDIACAO_EAD",
-    "IN_EJA",
-    "IN_BIBLIOTECA_OU_LEITURA",
-    "IN_LOCAL_FUNC_PRECARIO",
-]
 
+FEATURES_CONFIG_PATH: Path = _resolve_features_config_path()
+
+
+def load_feature_config(config_path: Optional[Path] = None) -> dict[str, list[str]]:
+    """
+    Load active feature groups from a TOML configuration file.
+
+    Expected schema under `[features]`:
+      - `high_cardinality`: list[str]
+      - `low_cardinality_categorical`: list[str]
+      - `numerical`: list[str]
+    """
+    path = Path(config_path) if config_path is not None else FEATURES_CONFIG_PATH
+    if not path.is_file():
+        raise FileNotFoundError(f"Feature configuration file not found: {path}")
+
+    with path.open("rb") as fh:
+        raw = tomllib.load(fh)
+
+    section = raw.get("features", raw)
+    return {
+        "high_cardinality": list(section.get("high_cardinality", [])),
+        "low_cardinality_categorical": list(section.get("low_cardinality_categorical", [])),
+        "numerical": list(section.get("numerical", [])),
+    }
+
+
+_FEATURE_CONFIG = load_feature_config()
+
+HIGH_CARDINALITY_COLS: list[str] = _FEATURE_CONFIG["high_cardinality"]
+LOW_CARDINALITY_CATEGORICAL_COLS: list[str] = _FEATURE_CONFIG["low_cardinality_categorical"]
 ALL_CATEGORICAL_COLS: list[str] = HIGH_CARDINALITY_COLS + LOW_CARDINALITY_CATEGORICAL_COLS
-
-NUMERICAL_COLS: list[str] = [
-    "QT_SALAS_UTILIZADAS",
-    "QT_DIAS_LETIVOS",
-    "QT_VINCULOS_ORGAOS",
-    "QT_FONTES_AGUA_ALT",
-    "QT_FONTES_ENERGIA_ALT",
-    "QT_DESCARTE_LIXO_PRECARIO",
-    "QT_TRATAMENTO_LIXO",
-    "QT_INFRA_ADMINISTRATIVA",
-    "QT_INFRA_HIGIENE",
-    "QT_INFRA_ALIMENTACAO",
-    "QT_INFRA_ESPORTE_LAZER",
-    "QT_INFRA_ARTES_CULTURA",
-    "QT_ITENS_ACESSIBILIDADE",
-    "QT_EQUIP_ADMIN",
-    "QT_EQUIP_AUDIOVISUAL_TOTAL",
-    "QT_PC_ALUNO_TOTAL",
-    "QT_MODALIDADES_INTERNET",
-    "QT_PROF_APOIO_OPERACIONAL",
-    "QT_PROF_SUPORTE_ESPECIALIZADO",
-    "QT_PROF_PEDAGOGICO_GESTAO",
-    "QT_MATERIAIS_PEDAGOGICOS",
-    "QT_COTAS_RESERVA",
-    "QT_ORGAOS_COLEGIADOS",
-    "QT_INTEGRACAO_COMUNIDADE",
-    "PROP_SALAS_CLIMATIZADAS",
-    "PROP_SALAS_ACESSIVEIS",
-]
+NUMERICAL_COLS: list[str] = _FEATURE_CONFIG["numerical"]
+ACTIVE_FEATURES: list[str] = ALL_CATEGORICAL_COLS + NUMERICAL_COLS
 
 ########################################################################################################################
 #

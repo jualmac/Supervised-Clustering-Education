@@ -19,9 +19,13 @@ import pandas as pd
 from sklearn.compose import ColumnTransformer
 
 # Pipelines & Observability
-from edumetric_kdd.observability.mlflow_sevice import MLFlowHandler
+from edumetric_kdd.observability.mlflow_sevice import MLFlowHandler, log_active_artifact
 from edumetric_kdd.pipelines.pipeline_data import run_data_pipeline, run_train_test_split
-from edumetric_kdd.pipelines.pipeline_encoding import run_encoding_pipeline
+from edumetric_kdd.pipelines.pipeline_encoding import (
+    ACTIVE_FEATURES,
+    FEATURES_CONFIG_PATH,
+    run_encoding_pipeline,
+)
 from edumetric_kdd.pipelines.pipeline_imputation import run_feature_imputation
 from edumetric_kdd.pipelines.pipeline_interpretability import (
     run_interpretability_pipeline,
@@ -271,6 +275,20 @@ def main() -> None:
             index=X_train.index,
             name=args.group_column,
         )
+
+        active_set = set(ACTIVE_FEATURES)
+        selected_cols = [c for c in X_train.columns if c in active_set]
+        dropped_cols = [c for c in X_train.columns if c not in active_set]
+        if not selected_cols:
+            raise ValueError(
+                f"No active features from {FEATURES_CONFIG_PATH} match the modeling DataFrame columns."
+            )
+        X_train = X_train[selected_cols]
+        X_test = X_test[selected_cols]
+        if dropped_cols:
+            print(f"Deactivated {len(dropped_cols)} feature(s) via {FEATURES_CONFIG_PATH.name}: {dropped_cols}")
+        if track_mlflow and FEATURES_CONFIG_PATH.is_file():
+            log_active_artifact(str(FEATURES_CONFIG_PATH), artifact_path="config")
 
         X_train_imp, X_test_imp, _ = run_feature_imputation(X_train=X_train, X_test=X_test)
 
