@@ -439,6 +439,8 @@ COLS_AUXILIARES_E_SUBSTITUIDAS: List[str] = [
     "IN_QUADRA_ESPORTES_DESCOBERTA",
     "QT_SALAS_UTILIZA_CLIMATIZADAS",
     "QT_SALAS_UTILIZADAS_ACESSIVEIS",
+    "QT_EQUIP_AUDIOVISUAL_TOTAL",
+    "QT_PC_ALUNO_TOTAL",
     "TP_INDIGENA_LINGUA",
 ]
 
@@ -579,6 +581,18 @@ def engineer_grouped_features(df_proc: pd.DataFrame) -> pd.DataFrame:
                 (pd.to_numeric(df_out["QT_SALAS_UTILIZADAS_ACESSIVEIS"], errors="coerce") / salas_denom)
                 .fillna(0)
                 .clip(0, 1)
+            )
+        if "QT_EQUIP_AUDIOVISUAL_TOTAL" in df_out.columns:
+            df_out["PROP_EQUIP_AUDIOVISUAL"] = (
+                (pd.to_numeric(df_out["QT_EQUIP_AUDIOVISUAL_TOTAL"], errors="coerce") / salas_denom)
+                .fillna(0)
+                .clip(lower=0)
+            )
+        if "QT_PC_ALUNO_TOTAL" in df_out.columns:
+            df_out["PROP_PC_ALUNO"] = (
+                (pd.to_numeric(df_out["QT_PC_ALUNO_TOTAL"], errors="coerce") / salas_denom)
+                .fillna(0)
+                .clip(lower=0)
             )
 
     log_active_metrics({"censo_engineered_cols": df_out.shape[1]})

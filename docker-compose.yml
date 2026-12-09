@@ -66,6 +66,13 @@ services:
       MLFLOW_DISABLE_AGENT_HINT: "1"
       GIT_PYTHON_REFRESH: quiet
       MPLBACKEND: Agg
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
     volumes:
       - ./data:/app/data
       - ./logs:/app/logs

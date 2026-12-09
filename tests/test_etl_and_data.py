@@ -119,6 +119,10 @@ def test_preprocess_sentinels_dates_and_cohort_filters(
     s5_2019 = df_proc[(df_proc["CO_ENTIDADE"] == 10000005) & (df_proc["NU_ANO_CENSO"] == 2019)]
     assert float(s5_2019["PROP_SALAS_CLIMATIZADAS"].iloc[0]) == 0.0
     assert float(s5_2019["PROP_SALAS_ACESSIVEIS"].iloc[0]) == 0.0
+    assert float(s5_2019["PROP_EQUIP_AUDIOVISUAL"].iloc[0]) == 0.0
+    assert float(s5_2019["PROP_PC_ALUNO"].iloc[0]) == 0.0
+    assert "QT_EQUIP_AUDIOVISUAL_TOTAL" not in df_proc.columns
+    assert "QT_PC_ALUNO_TOTAL" not in df_proc.columns
 
     # AFD '--' sentinels parsed to NaN while valid rows stay populated
     s6_2023 = df_proc[(df_proc["CO_ENTIDADE"] == 10000006) & (df_proc["NU_ANO_CENSO"] == 2023)]

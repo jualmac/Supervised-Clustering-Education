@@ -1,21 +1,21 @@
 #!/usr/bin/env bash
 set -e
 
-# If the imagens need to be rebuilt, uncoment the following line;
+# If the images need to be rebuilt, uncoment the following line;
 docker compose build etl backend
 
 docker compose up -d --build mlflow
 docker compose run --rm etl
 
 # Simple test run;
-docker compose run --rm backend
+# docker compose run --rm backend
 
 # Full run w/ better parameters;
-# docker compose run --rm backend edumetric-kdd \
-#   --tune --n-trials 25 \
-#   --cv-splits 5 \
-#   --device "CUDA" \
-#   --random-state 42 \
-#   --save-to-db
+docker compose run --rm backend edumetric-kdd \
+  --tune --n-trials 25 \
+  --cv-splits 5 \
+  --device "CUDA" \
+  --random-state 42 \
+  --save-to-db
 
 docker compose down
