@@ -21,24 +21,19 @@ docker compose run --rm etl
 
 # Run 'clustering only' comparison;
 docker compose run --rm backend edumetric-kdd \
-  --n-clusters 5 \
   --mode clustering-only \
-  --device "CUDA" \
-  --random-state 42
+  --n-clusters 3 \
+  --n-repeats 5 \
+  --device "CUDA" 
 
 # Repeat experiment N times with random seeds and report mean +/- std:
 # docker compose run --rm backend edumetric-kdd \
-#   --n-clusters 5 \
-#   --n-repeats 5 \
-#   --device "CUDA"
-
-# Full run w/ seed repetition;
-# docker compose run --rm backend edumetric-kdd \
-#   --n-clusters 5 \
+#   --n-clusters 3 \
 #   --n-repeats 5 \
 #   --tune --n-trials 25 \
 #   --cv-splits 5 \
 #   --device "CUDA" \
 #   --save-to-db
 
+# Bring containers down;
 docker compose down
