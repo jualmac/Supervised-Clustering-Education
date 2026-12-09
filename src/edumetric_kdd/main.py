@@ -19,6 +19,10 @@ import pandas as pd
 from sklearn.compose import ColumnTransformer
 
 # Pipelines & Observability
+from edumetric_kdd.models.clustering_baseline import (
+    format_baseline_summary,
+    run_baseline_clustering_pipeline,
+)
 from edumetric_kdd.observability.mlflow_sevice import (
     MLFlowHandler,
     log_active_artifact,
@@ -48,6 +52,12 @@ from edumetric_kdd.pipelines.pipeline_training import (
 def _parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description="EduMetric-KDD main CLI entrypoint (ETL, Regression, SHAP, Supervised K-Means Clustering, SkopeRules)."
+    )
+    parser.add_argument(
+        "--mode",
+        default="full",
+        choices=["full", "clustering-only"],
+        help="Execution mode: 'full' (Regression -> SHAP -> Clustering) or 'clustering-only' (unsupervised baseline on encoded features).",
     )
     parser.add_argument(
         "--db-path",
@@ -222,9 +232,10 @@ def main() -> None:
             )
             if mlflow_handler.enabled:
                 run_ctx = mlflow_handler.start_run(
-                    run_name="edumetric_pipeline",
+                    run_name="edumetric_clustering_baseline" if args.mode == "clustering-only" else "edumetric_pipeline",
                     tags={
                         "pipeline": "main",
+                        "mode": args.mode,
                         "clustering_algorithm": "minibatch_kmeans" if (args.batch and args.batch > 0) else "kmeans",
                     },
                 )
@@ -307,6 +318,55 @@ def main() -> None:
             columns=list(X_train.columns),
             target_column=args.target_column,
         )
+
+        if args.mode == "clustering-only":
+            print("\n--- Baseline Clustering Training (Unsupervised) ---")
+            cluster_results = run_baseline_clustering_pipeline(
+                preprocessor=preprocessor,
+                X_train=X_train,
+                X_test=X_test,
+                y_train=y_train,
+                y_test=y_test,
+                X_domain_train=X_train_imp,
+                X_domain_test=X_test_imp,
+                n_clusters=args.n_clusters,
+                batch=args.batch,
+                random_state=args.random_state,
+                log_mlflow=track_mlflow,
+            )
+
+            rules_results = None
+            if not args.skip_rules:
+                print("\n--- SkopeRules Training ---")
+                rules_results = run_skrope_pipeline(
+                    X_train_domain=X_train_imp,
+                    labels_train=cluster_results["labels_train"],
+                    X_test_domain=X_test_imp,
+                    labels_test=cluster_results["labels_test"],
+                    precision_min=args.rule_precision_min,
+                    recall_min=args.rule_recall_min,
+                    random_state=args.random_state,
+                    log_mlflow=track_mlflow,
+                )
+
+            summary_lines = format_baseline_summary(
+                n_train=len(X_train),
+                n_test=len(X_test),
+                selected_cols=selected_cols,
+                dropped_cols=dropped_cols,
+                cluster_results=cluster_results,
+                rules_results=rules_results,
+            )
+            print("\n" + "\n".join(summary_lines))
+            if track_mlflow:
+                md_lines = [
+                    "# Baseline Clustering Evaluation Summary",
+                    "",
+                    *[f"- {line}" for line in summary_lines[1:]],
+                    "",
+                ]
+                log_active_text("\n".join(md_lines), "run_summary.md")
+            return
 
         print("\n--- Regression Training ---")
         reg_results = run_regression_pipeline(

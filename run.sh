@@ -11,11 +11,19 @@ docker compose run --rm etl
 # docker compose run --rm backend
 
 # Full run w/ better parameters;
+# docker compose run --rm backend edumetric-kdd \
+#   --n-clusters 5 \
+#   --tune --n-trials 25 \
+#   --cv-splits 5 \
+#   --device "CUDA" \
+#   --random-state 42 \
+#   --save-to-db
+
+# Run 'clustering only' comparison;
 docker compose run --rm backend edumetric-kdd \
-  --tune --n-trials 25 \
-  --cv-splits 5 \
+  --n-clusters 5 \
+  --mode clustering-only \
   --device "CUDA" \
-  --random-state 42 \
-  --save-to-db
+  --random-state 42
 
 docker compose down
