@@ -382,7 +382,7 @@ _INEP_STR_COLUMNS = frozenset({
 
 def _detect_inep_xlsx_layout(xlsx_path: str) -> Tuple[str, int, str, str, List[str]]:
     """
-    Inspect an INEP school-indicator .xlsx workbook (AFD/TDI) to locate its first
+    Inspect an INEP school-indicator .xlsx workbook (AFD) to locate its first
     worksheet name, the 1-based header row containing CO_ENTIDADE & NU_ANO_CENSO,
     the column letter span, and ordered header names.
     """
@@ -583,27 +583,6 @@ def import_afd_xlsx(
     )
 
 
-def import_tdi_xlsx(
-    tdi_dir: str = "data/Distor/",
-    db_path: str = "data/edumetric.db",
-    storage_compatibility_version: str = "v1.0.0",
-    recreate: bool = False,
-    connection: Optional[duckdb.DuckDBPyConnection] = None,
-) -> Dict[str, int]:
-    """
-    Import TDI_ESCOLAS_<year>.xlsx files from tdi_dir into DuckDB tables 'tdi_<year>'.
-    """
-    return _import_inep_yearly_xlsx_dir(
-        xlsx_dir=tdi_dir,
-        file_prefix="TDI_ESCOLAS",
-        table_prefix="tdi",
-        db_path=db_path,
-        storage_compatibility_version=storage_compatibility_version,
-        recreate=recreate,
-        connection=connection,
-    )
-
-
 ########################################################################################################################
 #
 # PIPELINE READ / WRITE I/O HELPERS
@@ -707,17 +686,6 @@ def load_afd(
     return _load_table(db_handler=db_handler, table_name=table_name, columns=columns)
 
 
-def load_tdi(
-    db_handler: DBConnection,
-    columns: Optional[Sequence[str]] = None,
-    table_name: str = "tdi_consolidado",
-) -> pd.DataFrame:
-    """
-    Query longitudinal TDI (Taxa de Distorção Idade-Série) records from DuckDB.
-    """
-    return _load_table(db_handler=db_handler, table_name=table_name, columns=columns)
-
-
 def save_dataframe_to_db(
     db_handler: DBConnection,
     df: pd.DataFrame,
@@ -767,11 +735,6 @@ def _parse_args() -> argparse.Namespace:
         help="Directory containing AFD_ESCOLAS_<year>.xlsx files.",
     )
     parser.add_argument(
-        "--tdi-dir",
-        default="data/Distor/",
-        help="Directory containing TDI_ESCOLAS_<year>.xlsx files.",
-    )
-    parser.add_argument(
         "--saeb-only",
         action="store_true",
         help="Import only the SAEB/IDEB XLSX file into the 'saeb' table.",
@@ -785,11 +748,6 @@ def _parse_args() -> argparse.Namespace:
         "--afd-only",
         action="store_true",
         help="Import only the AFD XLSX files.",
-    )
-    parser.add_argument(
-        "--tdi-only",
-        action="store_true",
-        help="Import only the TDI XLSX files.",
     )
     parser.add_argument(
         "--recreate",
@@ -807,11 +765,10 @@ def _parse_args() -> argparse.Namespace:
 if __name__ == "__main__":
     args = _parse_args()
 
-    any_only = args.saeb_only or args.censo_only or args.afd_only or args.tdi_only
+    any_only = args.saeb_only or args.censo_only or args.afd_only
     do_censo = args.censo_only if any_only else True
     do_saeb = args.saeb_only if any_only else True
     do_afd = args.afd_only if any_only else True
-    do_tdi = args.tdi_only if any_only else True
 
     results: Dict[str, int] = {}
     if do_censo:
@@ -837,15 +794,6 @@ if __name__ == "__main__":
                 db_path=args.db_path,
                 storage_compatibility_version=args.storage_version,
                 recreate=args.recreate and not do_censo,
-            )
-        )
-    if do_tdi:
-        results.update(
-            import_tdi_xlsx(
-                tdi_dir=args.tdi_dir,
-                db_path=args.db_path,
-                storage_compatibility_version=args.storage_version,
-                recreate=args.recreate and not do_censo and not do_afd,
             )
         )
 

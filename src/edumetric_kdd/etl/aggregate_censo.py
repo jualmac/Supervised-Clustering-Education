@@ -57,7 +57,7 @@ def aggregate_yearly_tables(
 
     Args:
         db_path: Path to DuckDB database file.
-        table_prefix: Prefix of yearly tables to consolidate (e.g. 'censo', 'afd', 'tdi').
+        table_prefix: Prefix of yearly tables to consolidate (e.g. 'censo', 'afd').
         target_table: Target table name for the aggregated data (defaults to '<table_prefix>_consolidado').
         reference_table: Optional reference table whose column order is preserved.
         storage_compatibility_version: Storage layout compatibility version.

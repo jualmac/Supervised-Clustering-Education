@@ -462,12 +462,6 @@ AFD_MERGE_COLUMNS: List[str] = [
     "FUN_AF_CAT_5",
 ]
 
-TDI_MERGE_COLUMNS: List[str] = [
-    "CO_ENTIDADE",
-    "NU_ANO_CENSO",
-    "FUN_AF_CAT_0",
-]
-
 ########################################################################################################################
 #
 # PREPROCESSING FUNCTIONS
@@ -667,22 +661,6 @@ def merge_censo_afd(
     return merged
 
 
-def merge_censo_tdi(
-    df_model: pd.DataFrame,
-    df_tdi: pd.DataFrame,
-    cols_tdi: Optional[List[str]] = None,
-) -> pd.DataFrame:
-    """
-    Left-merge preprocessed Censo modeling data with longitudinal TDI metrics
-    on ['CO_ENTIDADE', 'NU_ANO_CENSO'], prefixing merged metric columns with 'TDI_'.
-    """
-    selected_tdi_cols = cols_tdi if cols_tdi is not None else TDI_MERGE_COLUMNS
-    merged = _merge_longitudinal_indicators(df_model, df_tdi, selected_tdi_cols, prefix="TDI_")
-    log_active_metrics({"tdi_merged_rows": merged.shape[0], "tdi_merged_cols": merged.shape[1]})
-    logger.info("Merged Censo + TDI dataset: %d rows x %d columns.", merged.shape[0], merged.shape[1])
-    return merged
-
-
 def merge_censo_saeb(
     df_model: pd.DataFrame,
     df_saeb: pd.DataFrame,
@@ -703,7 +681,6 @@ def preprocess_modeling_data(
     df_censo: pd.DataFrame,
     df_saeb: Optional[pd.DataFrame] = None,
     df_afd: Optional[pd.DataFrame] = None,
-    df_tdi: Optional[pd.DataFrame] = None,
 ) -> pd.DataFrame:
     """
     Execute the complete preprocessing and feature engineering pipeline from notebooks/df_modeling.ipynb.
@@ -712,7 +689,6 @@ def preprocess_modeling_data(
         df_censo: Raw DataFrame queried from 'censo_consolidado'.
         df_saeb: Optional longitudinal DataFrame queried from 'saeb'. When provided, left-merges SAEB metrics.
         df_afd: Optional longitudinal DataFrame queried from 'afd_consolidado'.
-        df_tdi: Optional longitudinal DataFrame queried from 'tdi_consolidado'.
 
     Returns:
         Preprocessed modeling DataFrame ready for downstream encoding/modeling.
@@ -726,9 +702,6 @@ def preprocess_modeling_data(
 
     if df_afd is not None and not df_afd.empty:
         df_model = merge_censo_afd(df_model, df_afd)
-
-    if df_tdi is not None and not df_tdi.empty:
-        df_model = merge_censo_tdi(df_model, df_tdi)
 
     if df_saeb is not None and not df_saeb.empty:
         df_model = merge_censo_saeb(df_model, df_saeb)

@@ -163,11 +163,7 @@ Pesquisas Educacionais Anísio Teixeira)**:
    - Expected path: `data/Docente/AFD_ESCOLAS_<year>.xlsx`.
    - Ingested into `afd_<year>`, consolidated into `afd_consolidado`, and left-joined on `(CO_ENTIDADE, NU_ANO_CENSO)`
      (`AFD_FUN_AF_CAT_1`..`AFD_FUN_AF_CAT_5` for Anos Finais).
-4. **TDI — Taxa de Distorção Idade-Série (`2019`–`2025`)**
-   - Expected path: `data/Distor/TDI_ESCOLAS_<year>.xlsx`.
-   - Ingested into `tdi_<year>`, consolidated into `tdi_consolidado`, and left-joined on `(CO_ENTIDADE, NU_ANO_CENSO)`
-     (`TDI_FUN_AF_CAT_0` for Anos Finais).
-5. **Auxiliary Assets**
+4. **Auxiliary Assets**
    - `data/brazil-states.geojson`: Used in `notebooks/eda.ipynb` for state-level choropleth maps.
    - `data/INSE_2023_escolas.xlsx`: INEP Socioeconomic Level (INSE) reference data.
 
@@ -371,7 +367,6 @@ The preprocessing pipeline in `src/edumetric_kdd/etl/preprocess.py` applies the 
 | `--censo-dir` | `data/Censo Escolar/` | Directory containing `Censo_<year>.csv` files |
 | `--saeb-file` | `data/IDEB/.../divulgacao_anos_finais_escolas_2025.xlsx` | Path to the raw SAEB/IDEB `.xlsx` file |
 | `--afd-dir` | `data/Docente/` | Directory containing `AFD_ESCOLAS_<year>.xlsx` files |
-| `--tdi-dir` | `data/Distor/` | Directory containing `TDI_ESCOLAS_<year>.xlsx` files |
 | `--import-raw` | `False` | Force raw Censo CSV & SAEB XLSX ingestion and aggregation |
 | `--recreate-db` | `False` | Delete and recreate the DuckDB database from scratch |
 | `--verify-columns` | `False` | Run cross-year column verification when building the database |

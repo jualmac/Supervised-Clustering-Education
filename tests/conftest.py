@@ -21,7 +21,7 @@ import pandas as pd
 import pytest
 
 from edumetric_kdd.etl.aggregate_censo import aggregate_censo_tables, aggregate_yearly_tables
-from edumetric_kdd.etl.data_io import import_afd_xlsx, import_censo_csvs, import_tdi_xlsx
+from edumetric_kdd.etl.data_io import import_afd_xlsx, import_censo_csvs
 from edumetric_kdd.etl.db_make import create_duckdb_database
 from edumetric_kdd.etl.preprocess import COLS_TRATAMENTO_LIXO, SELECTED_CENSO_COLUMNS
 from edumetric_kdd.pipelines.pipeline_encoding import ALL_CATEGORICAL_COLS
@@ -230,15 +230,13 @@ def _write_minimal_inep_xlsx(
 def raw_censo_and_saeb_files(tmp_path: Path):
     """
     Create raw Censo_<year>.csv files (2019, 2022, 2023, 2025), longitudinal SAEB DataFrame,
-    and yearly AFD_ESCOLAS_<year>.xlsx / TDI_ESCOLAS_<year>.xlsx workbooks (2019, 2021, 2023, 2025).
+    and yearly AFD_ESCOLAS_<year>.xlsx workbooks (2019, 2021, 2023, 2025).
     Includes 40 valid public active regular schools + 8 invalid schools to test cohort filtering.
     """
     censo_dir = tmp_path / "censo"
     afd_dir = tmp_path / "afd"
-    tdi_dir = tmp_path / "tdi"
     censo_dir.mkdir(parents=True, exist_ok=True)
     afd_dir.mkdir(parents=True, exist_ok=True)
-    tdi_dir.mkdir(parents=True, exist_ok=True)
     years = (2019, 2022, 2023, 2025)
     rng = np.random.default_rng(42)
 
@@ -247,17 +245,11 @@ def raw_censo_and_saeb_files(tmp_path: Path):
         "CO_ENTIDADE", "NO_ENTIDADE", "NO_CATEGORIA", "NO_DEPENDENCIA",
         "FUN_AF_CAT_1", "FUN_AF_CAT_2", "FUN_AF_CAT_3", "FUN_AF_CAT_4", "FUN_AF_CAT_5",
     ]
-    tdi_cols = [
-        "NU_ANO_CENSO", "NO_REGIAO", "SG_UF", "CO_MUNICIPIO", "NO_MUNICIPIO",
-        "CO_ENTIDADE", "NO_ENTIDADE", "NO_CATEGORIA", "NO_DEPENDENCIA",
-        "FUN_AF_CAT_0",
-    ]
 
     saeb_rows = []
     for year in years:
         year_rows = []
         afd_rows: List[List[object]] = []
-        tdi_rows: List[List[object]] = []
         target_year = 2021 if year == 2022 else year
 
         for s_idx in range(40):
@@ -266,7 +258,6 @@ def raw_censo_and_saeb_files(tmp_path: Path):
 
             saeb_year = target_year
             afd_cat1 = round(45.0 + (s_idx % 40), 1)
-            tdi_af = round(5.0 + (s_idx % 20), 1)
             target_val = (
                 4.1
                 + 0.45 * float(r["IN_ESGOTO_REDE_PUBLICA"])
@@ -274,7 +265,6 @@ def raw_censo_and_saeb_files(tmp_path: Path):
                 + 0.05 * float(r["QT_SALAS_UTILIZADAS"])
                 + 0.25 * float(r["IN_QUADRA_ESPORTES"])
                 + 0.01 * afd_cat1
-                - 0.02 * tdi_af
                 + float(rng.normal(0, 0.12))
             )
             saeb_rows.append({
@@ -290,7 +280,6 @@ def raw_censo_and_saeb_files(tmp_path: Path):
             # Inject '--' sentinel for school 6 in 2023 to verify sentinel -> NaN parsing
             if s_idx == 6 and target_year == 2023:
                 afd_vals = ["--", "--", "--", "--", "--"]
-                tdi_val: object = "--"
             else:
                 afd_vals = [
                     afd_cat1,
@@ -299,30 +288,21 @@ def raw_censo_and_saeb_files(tmp_path: Path):
                     round(5.0, 1),
                     round(max(0.0, 100.0 - afd_cat1 - 35.0), 1),
                 ]
-                tdi_val = tdi_af
 
             base_meta = [
                 target_year, "Norte", "RO", int(r["CO_MUNICIPIO"]), "Municipio Teste",
                 int(r["CO_ENTIDADE"]), f"ESCOLA {s_idx}", "Urbana", "Estadual",
             ]
             afd_rows.append(base_meta + afd_vals)
-            tdi_rows.append(base_meta + [tdi_val])
 
         # Trailing footnote row that ingestion must filter out
         afd_rows.append(["Fonte: Censo Escolar/INEP", None, None])
-        tdi_rows.append(["Fonte: Censo Escolar/INEP", None, None])
 
         _write_minimal_inep_xlsx(
             afd_dir / f"AFD_ESCOLAS_{target_year}.xlsx",
             header_row=11,
             columns=afd_cols,
             data_rows=afd_rows,
-        )
-        _write_minimal_inep_xlsx(
-            tdi_dir / f"TDI_ESCOLAS_{target_year}.xlsx",
-            header_row=9,
-            columns=tdi_cols,
-            data_rows=tdi_rows,
         )
 
         # Add invalid schools that must be filtered out:
@@ -351,7 +331,6 @@ def raw_censo_and_saeb_files(tmp_path: Path):
     return {
         "censo_dir": str(censo_dir),
         "afd_dir": str(afd_dir),
-        "tdi_dir": str(tdi_dir),
         "df_saeb": df_saeb,
         "valid_school_ids": {10000000 + i for i in range(40)},
         "invalid_school_ids": {10000000 + i for i in range(40, 48)},
@@ -360,7 +339,7 @@ def raw_censo_and_saeb_files(tmp_path: Path):
 
 @pytest.fixture
 def populated_test_db(tmp_path: Path, raw_censo_and_saeb_files) -> str:
-    """Create an isolated DuckDB database populated with censo, afd, tdi, and saeb tables."""
+    """Create an isolated DuckDB database populated with censo, afd, and saeb tables."""
     db_path = str(tmp_path / "test_edumetric.db")
     conn = create_duckdb_database(path=db_path, recreate=True)
     conn.close()
@@ -370,9 +349,6 @@ def populated_test_db(tmp_path: Path, raw_censo_and_saeb_files) -> str:
 
     import_afd_xlsx(afd_dir=raw_censo_and_saeb_files["afd_dir"], db_path=db_path)
     aggregate_yearly_tables(db_path=db_path, table_prefix="afd", target_table="afd_consolidado")
-
-    import_tdi_xlsx(tdi_dir=raw_censo_and_saeb_files["tdi_dir"], db_path=db_path)
-    aggregate_yearly_tables(db_path=db_path, table_prefix="tdi", target_table="tdi_consolidado")
 
     db_conn = DBConnection(path=db_path, read_only=False)
     try:
@@ -472,7 +448,6 @@ def synthetic_modeling_df() -> pd.DataFrame:
                 "AFD_FUN_AF_CAT_3": 20.0,
                 "AFD_FUN_AF_CAT_4": 5.0,
                 "AFD_FUN_AF_CAT_5": float(max(0.0, 25.0 - (s % 25))),
-                "TDI_FUN_AF_CAT_0": float(5.0 + (s % 20)),
             }
             target = (
                 4.3

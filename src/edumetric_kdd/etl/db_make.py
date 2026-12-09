@@ -158,15 +158,12 @@ def build_database(
     aggregate_censo: bool = True,
     verify_columns: bool = False,
     afd_dir: str = "data/Docente/",
-    tdi_dir: str = "data/Distor/",
     import_afd: bool = True,
-    import_tdi: bool = True,
     aggregate_afd: bool = True,
-    aggregate_tdi: bool = True,
 ) -> Dict[str, object]:
     """
     Create/initialize the DuckDB database and run raw ingestion, optional schema verification,
-    yearly table consolidation (Censo, AFD, TDI), and SAEB import.
+    yearly table consolidation (Censo, AFD), and SAEB import.
 
     Args:
         db_path: Path to the DuckDB database file.
@@ -179,11 +176,8 @@ def build_database(
         aggregate_censo: Whether to consolidate censo_<year> tables into 'censo_consolidado'.
         verify_columns: Whether to run column schema verification across censo_<year> tables.
         afd_dir: Directory containing AFD_ESCOLAS_<year>.xlsx files.
-        tdi_dir: Directory containing TDI_ESCOLAS_<year>.xlsx files.
         import_afd: Whether to import AFD XLSX files into afd_<year> tables.
-        import_tdi: Whether to import TDI XLSX files into tdi_<year> tables.
         aggregate_afd: Whether to consolidate afd_<year> tables into 'afd_consolidado'.
-        aggregate_tdi: Whether to consolidate tdi_<year> tables into 'tdi_consolidado'.
 
     Returns:
         Summary dictionary with imported/aggregated counts and metadata.
@@ -193,7 +187,6 @@ def build_database(
         import_afd_xlsx,
         import_censo_csvs,
         import_saeb_xlsx,
-        import_tdi_xlsx,
     )
     from edumetric_kdd.etl.verify_columns import get_yearly_table_columns, verify_censo_columns
 
@@ -204,8 +197,6 @@ def build_database(
         "censo_consolidado": None,
         "afd_tables": {},
         "afd_consolidado": None,
-        "tdi_tables": {},
-        "tdi_consolidado": None,
         "columns_identical": None,
     }
 
@@ -291,38 +282,6 @@ def build_database(
                 }
             )
 
-    if import_tdi:
-        tdi_counts = import_tdi_xlsx(
-            tdi_dir=tdi_dir,
-            db_path=db_path,
-            storage_compatibility_version=storage_compatibility_version,
-            recreate=False,
-        )
-        summary["tdi_tables"] = tdi_counts
-        log_active_metrics({f"{tbl}_rows": cnt for tbl, cnt in tdi_counts.items()})
-
-    if aggregate_tdi:
-        con_chk = duckdb.connect(db_path, read_only=True)
-        try:
-            has_tdi_yearly = bool(get_yearly_table_columns(con_chk, prefix="tdi"))
-        finally:
-            con_chk.close()
-        if has_tdi_yearly:
-            tdi_agg = aggregate_yearly_tables(
-                db_path=db_path,
-                table_prefix="tdi",
-                target_table="tdi_consolidado",
-                storage_compatibility_version=storage_compatibility_version,
-            )
-            summary["tdi_consolidado"] = tdi_agg
-            log_active_metrics(
-                {
-                    "tdi_consolidado_rows": tdi_agg["total_rows"],
-                    "tdi_consolidado_cols": tdi_agg["column_count"],
-                    "tdi_consolidado_years": tdi_agg["years"],
-                }
-            )
-
     return summary
 
 
@@ -356,11 +315,6 @@ def _parse_args() -> argparse.Namespace:
         help="Directory containing AFD_ESCOLAS_<year>.xlsx files.",
     )
     parser.add_argument(
-        "--tdi-dir",
-        default="data/Distor/",
-        help="Directory containing TDI_ESCOLAS_<year>.xlsx files.",
-    )
-    parser.add_argument(
         "--storage-version",
         default="v1.0.0",
         help="DuckDB storage compatibility version (default: v1.0.0).",
@@ -391,14 +345,9 @@ def _parse_args() -> argparse.Namespace:
         help="Import and aggregate AFD tables (unless combined with other --*-only flags).",
     )
     parser.add_argument(
-        "--tdi-only",
-        action="store_true",
-        help="Import and aggregate TDI tables (unless combined with other --*-only flags).",
-    )
-    parser.add_argument(
         "--skip-aggregate",
         action="store_true",
-        help="Skip creating/updating consolidated tables ('censo_consolidado', 'afd_consolidado', 'tdi_consolidado').",
+        help="Skip creating/updating consolidated tables ('censo_consolidado', 'afd_consolidado').",
     )
     parser.add_argument(
         "--verify-columns",
@@ -420,11 +369,10 @@ if __name__ == "__main__":
         )
         print(f"Database initialized at: {db_file}")
     else:
-        any_only = args.saeb_only or args.censo_only or args.afd_only or args.tdi_only
+        any_only = args.saeb_only or args.censo_only or args.afd_only
         do_censo = args.censo_only if any_only else True
         do_saeb = args.saeb_only if any_only else True
         do_afd = args.afd_only if any_only else True
-        do_tdi = args.tdi_only if any_only else True
 
         result = build_database(
             db_path=args.db_path,
@@ -437,22 +385,18 @@ if __name__ == "__main__":
             aggregate_censo=do_censo and not args.skip_aggregate,
             verify_columns=args.verify_columns,
             afd_dir=args.afd_dir,
-            tdi_dir=args.tdi_dir,
             import_afd=do_afd,
-            import_tdi=do_tdi,
             aggregate_afd=do_afd and not args.skip_aggregate,
-            aggregate_tdi=do_tdi and not args.skip_aggregate,
         )
         print("\n--- Database Build Summary ---")
         print(f"Database: {result['db_path']}")
-        for key in ("censo_tables", "afd_tables", "tdi_tables"):
+        for key in ("censo_tables", "afd_tables"):
             if result[key]:
                 for tbl, cnt in result[key].items():
                     print(f"Table '{tbl}': {cnt:,} rows")
         for key, tbl_label in (
             ("censo_consolidado", "censo_consolidado"),
             ("afd_consolidado", "afd_consolidado"),
-            ("tdi_consolidado", "tdi_consolidado"),
         ):
             if result[key]:
                 agg = result[key]
