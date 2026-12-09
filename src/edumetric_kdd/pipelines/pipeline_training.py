@@ -47,6 +47,7 @@ from edumetric_kdd.observability.mlflow_sevice import (
 )
 from edumetric_kdd.pipelines.pipeline_imputation import sanitize_nullable_dtypes
 from edumetric_kdd.util.util import configure_logging
+from edumetric_kdd.visualization.cluster_plots import plot_shap_cluster_heatmap
 
 logger = configure_logging(__name__)
 
@@ -240,6 +241,7 @@ def _log_clustering_figures(
     X_shap_train: pd.DataFrame,
     labels_train: np.ndarray,
     y_train: Optional[pd.Series],
+    log_centroid_heatmap: bool = True,
 ) -> None:
     """Log k-selection curve, SHAP cluster centroid heatmap, and target distribution boxplots."""
     if k_sweep_df is not None and not k_sweep_df.empty:
@@ -257,23 +259,15 @@ def _log_clustering_figures(
         log_active_figure(fig_k, "clustering/k_selection_curve.png")
         plt.close(fig_k)
 
-    df_shap_grp = X_shap_train.copy()
-    df_shap_grp["_cluster"] = labels_train
-    centroids = df_shap_grp.groupby("_cluster").mean()
-    top_cols = centroids.abs().max(axis=0).sort_values(ascending=False).head(15).index.tolist()
-    heat_df = centroids[top_cols]
-
-    fig_h, ax_h = plt.subplots(figsize=(12, max(4.0, 0.7 * len(heat_df) + 2.0)))
-    im = ax_h.imshow(heat_df.to_numpy(dtype=np.float64), aspect="auto", cmap="RdBu_r")
-    ax_h.set_xticks(range(len(top_cols)))
-    ax_h.set_xticklabels(top_cols, rotation=45, ha="right", fontsize=8)
-    ax_h.set_yticks(range(len(heat_df)))
-    ax_h.set_yticklabels([f"Cluster {c}" for c in heat_df.index])
-    ax_h.set_title("Mean SHAP Contribution by Cluster (K-MEANS, Top 15 Features)")
-    fig_h.colorbar(im, ax=ax_h, label="Mean SHAP (VL_NOTA_MEDIA impact)")
-    fig_h.tight_layout()
-    log_active_figure(fig_h, "clustering/cluster_shap_drivers_heatmap.png")
-    plt.close(fig_h)
+    if log_centroid_heatmap:
+        fig_h = plot_shap_cluster_heatmap(
+            X_shap=X_shap_train,
+            labels=labels_train,
+            y_target=y_train,
+            top_n_features=15,
+        )
+        log_active_figure(fig_h, "clustering/cluster_shap_drivers_heatmap.png")
+        plt.close(fig_h)
 
     if y_train is not None:
         unique_clusters = sorted(int(c) for c in np.unique(labels_train))
@@ -304,6 +298,7 @@ def run_clustering_pipeline(
     batch: Optional[int] = None,
     random_state: int = 42,
     log_mlflow: bool = True,
+    log_centroid_heatmap: bool = True,
 ) -> Dict[str, Any]:
     """
     Perform Supervised K-Means Clustering (or MiniBatchKMeans when batch > 0) directly
@@ -391,6 +386,7 @@ def run_clustering_pipeline(
             X_shap_train=X_shap_train,
             labels_train=labels_train,
             y_train=y_train,
+            log_centroid_heatmap=log_centroid_heatmap,
         )
 
     logger.info(

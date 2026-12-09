@@ -55,6 +55,10 @@ from edumetric_kdd.pipelines.pipeline_training import (
     run_clustering_pipeline,
     run_regression_pipeline,
 )
+from edumetric_kdd.pipelines.pipeline_visualization import (
+    ClusterVisualizationConfig,
+    run_cluster_visualization_pipeline,
+)
 from edumetric_kdd.util.util import configure_logging
 
 logger = configure_logging(__name__)
@@ -243,10 +247,58 @@ def _parse_args() -> argparse.Namespace:
         default=0.05,
         help="Minimum recall threshold for SkopeRules extraction (default: 0.05).",
     )
+    parser.add_argument(
+        "--skip-viz",
+        action="store_true",
+        help="Skip post-clustering PCA projection and cluster profile visualizations.",
+    )
+    parser.add_argument(
+        "--viz-top-features",
+        type=int,
+        default=15,
+        help="Number of top features displayed in cluster profile heatmaps (default: 15).",
+    )
+    parser.add_argument(
+        "--viz-max-points",
+        type=int,
+        default=10000,
+        help="Maximum points per split plotted in 2D cluster projections (default: 10000).",
+    )
+    parser.add_argument(
+        "--viz-output-dir",
+        type=str,
+        default=None,
+        help="Optional local directory to save cluster visualization PNGs and metadata JSON.",
+    )
     args = parser.parse_args()
     if args.n_repeats is not None and args.n_repeats < 1:
         parser.error("--n-repeats / --repeat-seeds must be a positive integer (>= 1).")
+    if args.viz_top_features < 1:
+        parser.error("--viz-top-features must be a positive integer (>= 1).")
+    if args.viz_max_points < 1:
+        parser.error("--viz-max-points must be a positive integer (>= 1).")
     return args
+
+
+def _build_viz_config(
+    args: argparse.Namespace,
+    artifact_prefix: str,
+    seed: Optional[int] = None,
+    is_multiseed: bool = False,
+) -> ClusterVisualizationConfig:
+    """Construct a ClusterVisualizationConfig from parsed CLI arguments."""
+    out_dir: Optional[Path] = None
+    if args.viz_output_dir:
+        out_dir = Path(args.viz_output_dir)
+        if is_multiseed and seed is not None:
+            out_dir = out_dir / f"seed_{seed}"
+    return ClusterVisualizationConfig(
+        enabled=not args.skip_viz,
+        top_n_features=args.viz_top_features,
+        max_plot_points=args.viz_max_points,
+        output_dir=out_dir,
+        artifact_prefix=artifact_prefix,
+    )
 
 
 def _run_single_seed_experiment(
@@ -255,6 +307,7 @@ def _run_single_seed_experiment(
     seed: int,
     track_mlflow: bool,
     log_config_artifact: bool = True,
+    is_multiseed: bool = False,
 ) -> Dict[str, Any]:
     """
     Execute one complete train/test split, imputation, encoding, modeling/clustering,
@@ -325,7 +378,31 @@ def _run_single_seed_experiment(
             batch=args.batch,
             random_state=seed,
             log_mlflow=track_mlflow,
+            log_centroid_heatmap=False,
         )
+
+        viz_results: Dict[str, Any] = {"metrics": {}}
+        if not args.skip_viz:
+            print("\n--- Cluster Visualization (Unsupervised) ---")
+            viz_config = _build_viz_config(
+                args=args,
+                artifact_prefix="clustering_baseline",
+                seed=seed,
+                is_multiseed=is_multiseed,
+            )
+            viz_results = run_cluster_visualization_pipeline(
+                X_train=cluster_results["X_encoded_train"],
+                labels_train=cluster_results["labels_train"],
+                X_test=cluster_results["X_encoded_test"],
+                labels_test=cluster_results["labels_test"],
+                y_train=y_train,
+                y_test=y_test,
+                centroids=cluster_results["model"].cluster_centers_,
+                mode="unsupervised_baseline",
+                config=viz_config,
+                random_state=seed,
+                log_mlflow=track_mlflow,
+            )
 
         rules_results = None
         if not args.skip_rules:
@@ -350,6 +427,13 @@ def _run_single_seed_experiment(
             rules_results=rules_results,
         )
         summary_lines.insert(1, f"Seed: {seed}")
+        vm = viz_results.get("metrics", {})
+        if "viz_pca_total_explained_variance" in vm:
+            summary_lines.append(
+                f"Visualization PCA 2D Variance: PC1={100.0 * vm['viz_pca_pc1_explained_variance']:.1f}%, "
+                f"PC2={100.0 * vm['viz_pca_pc2_explained_variance']:.1f}%, "
+                f"Total={100.0 * vm['viz_pca_total_explained_variance']:.1f}%"
+            )
         print("\n" + "\n".join(summary_lines))
         if track_mlflow:
             md_lines = [
@@ -367,6 +451,7 @@ def _run_single_seed_experiment(
             "n_encoded_features": float(cluster_results["n_encoded_features"]),
             **cluster_results["train_metrics"],
             **cluster_results["test_metrics"],
+            **vm,
             **(rules_results["metrics"] if rules_results is not None else {}),
         }
         return {
@@ -430,7 +515,31 @@ def _run_single_seed_experiment(
         batch=args.batch,
         random_state=seed,
         log_mlflow=track_mlflow,
+        log_centroid_heatmap=False,
     )
+
+    viz_results: Dict[str, Any] = {"metrics": {}}
+    if not args.skip_viz:
+        print("\n--- Cluster Visualization (Supervised SHAP) ---")
+        viz_config = _build_viz_config(
+            args=args,
+            artifact_prefix="clustering",
+            seed=seed,
+            is_multiseed=is_multiseed,
+        )
+        viz_results = run_cluster_visualization_pipeline(
+            X_train=shap_train_df,
+            labels_train=cluster_results["labels_train"],
+            X_test=shap_test_df,
+            labels_test=cluster_results["labels_test"],
+            y_train=y_train_aligned,
+            y_test=y_test_aligned,
+            centroids=cluster_results["model"].cluster_centers_,
+            mode="supervised_shap",
+            config=viz_config,
+            random_state=seed,
+            log_mlflow=track_mlflow,
+        )
 
     rules_results = None
     if not args.skip_rules:
@@ -491,6 +600,13 @@ def _run_single_seed_experiment(
             f"Eta2={cte.get('cluster_test_target_eta_squared', float('nan')):.4f}, "
             f"Spread={cte.get('cluster_test_target_cluster_spread', float('nan')):.4f}"
         )
+    vm = viz_results.get("metrics", {})
+    if "viz_pca_total_explained_variance" in vm:
+        summary_lines.append(
+            f"Visualization PCA 2D Variance: PC1={100.0 * vm['viz_pca_pc1_explained_variance']:.1f}%, "
+            f"PC2={100.0 * vm['viz_pca_pc2_explained_variance']:.1f}%, "
+            f"Total={100.0 * vm['viz_pca_total_explained_variance']:.1f}%"
+        )
     if rules_results is not None:
         rm = rules_results["metrics"]
         summary_lines.append(
@@ -523,6 +639,7 @@ def _run_single_seed_experiment(
         **shap_results["test_metrics"],
         **ctm,
         **cte,
+        **vm,
         **(rules_results["metrics"] if rules_results is not None else {}),
     }
     return {
@@ -650,6 +767,7 @@ def main() -> None:
                     seed=seed,
                     track_mlflow=track_mlflow,
                     log_config_artifact=True,
+                    is_multiseed=True,
                 )
                 per_run_results.append(res)
 
