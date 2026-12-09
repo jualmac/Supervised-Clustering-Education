@@ -14,6 +14,7 @@ import argparse
 import sys
 from contextlib import nullcontext
 from pathlib import Path
+from typing import Any, Dict, List, Optional
 
 import pandas as pd
 from sklearn.compose import ColumnTransformer
@@ -26,6 +27,9 @@ from edumetric_kdd.models.clustering_baseline import (
 from edumetric_kdd.observability.mlflow_sevice import (
     MLFlowHandler,
     log_active_artifact,
+    log_active_dict,
+    log_active_metrics,
+    log_active_params,
     log_active_text,
 )
 from edumetric_kdd.pipelines.pipeline_data import run_data_pipeline, run_train_test_split
@@ -39,10 +43,21 @@ from edumetric_kdd.pipelines.pipeline_interpretability import (
     run_interpretability_pipeline,
     run_skrope_pipeline,
 )
+from edumetric_kdd.pipelines.pipeline_multiseed import (
+    aggregate_seed_metrics,
+    aggregate_shap_importance,
+    build_multiseed_markdown_report,
+    flatten_aggregated_metrics_for_mlflow,
+    format_multiseed_summary,
+    generate_random_seeds,
+)
 from edumetric_kdd.pipelines.pipeline_training import (
     run_clustering_pipeline,
     run_regression_pipeline,
 )
+from edumetric_kdd.util.util import configure_logging
+
+logger = configure_logging(__name__)
 
 ########################################################################################################################
 #
@@ -139,7 +154,19 @@ def _parse_args() -> argparse.Namespace:
         "--random-state",
         type=int,
         default=42,
-        help="Random seed for reproducible splitting, modeling, and clustering (default: 42).",
+        help="Random seed for reproducible splitting, modeling, and clustering when --n-repeats is not set (default: 42).",
+    )
+    parser.add_argument(
+        "--n-repeats",
+        "--repeat-seeds",
+        dest="n_repeats",
+        type=int,
+        default=None,
+        metavar="N",
+        help=(
+            "Repeat the experiment N times with randomly generated seeds, log each run's seed, "
+            "and report final aggregated metrics as mean +/- std."
+        ),
     )
     parser.add_argument(
         "--use-feature-selection",
@@ -216,13 +243,306 @@ def _parse_args() -> argparse.Namespace:
         default=0.05,
         help="Minimum recall threshold for SkopeRules extraction (default: 0.05).",
     )
-    return parser.parse_args()
+    args = parser.parse_args()
+    if args.n_repeats is not None and args.n_repeats < 1:
+        parser.error("--n-repeats / --repeat-seeds must be a positive integer (>= 1).")
+    return args
+
+
+def _run_single_seed_experiment(
+    df_model: pd.DataFrame,
+    args: argparse.Namespace,
+    seed: int,
+    track_mlflow: bool,
+    log_config_artifact: bool = True,
+) -> Dict[str, Any]:
+    """
+    Execute one complete train/test split, imputation, encoding, modeling/clustering,
+    and SkopeRules evaluation pass for a single `seed`.
+    """
+    logger.info("Running pipeline pass with random_state=%d (mode=%s)", seed, args.mode)
+    if track_mlflow:
+        log_active_params({"random_state": seed})
+
+    print(f"\n--- Data Splitting (seed={seed}) ---")
+    X_train, X_test, y_train, y_test = run_train_test_split(
+        df=df_model,
+        target_column=args.target_column,
+        group_column=args.group_column,
+        test_size=args.test_size,
+        random_state=seed,
+    )
+    print(
+        f"Train: {X_train.shape[0]:,} rows ({X_train[args.group_column].nunique():,} unique schools) | "
+        f"Test: {X_test.shape[0]:,} rows ({X_test[args.group_column].nunique():,} unique schools)"
+    )
+
+    print("\n--- Data Imputation ---")
+    index_cols = [args.group_column, "NU_ANO_CENSO"]
+    X_train = X_train.set_index(index_cols)
+    X_test = X_test.set_index(index_cols)
+    y_train.index = X_train.index
+    y_test.index = X_test.index
+    groups_train = pd.Series(
+        X_train.index.get_level_values(args.group_column),
+        index=X_train.index,
+        name=args.group_column,
+    )
+
+    active_set = set(ACTIVE_FEATURES)
+    selected_cols = [c for c in X_train.columns if c in active_set]
+    dropped_cols = [c for c in X_train.columns if c not in active_set]
+    if not selected_cols:
+        raise ValueError(
+            f"No active features from {FEATURES_CONFIG_PATH} match the modeling DataFrame columns."
+        )
+    X_train = X_train[selected_cols]
+    X_test = X_test[selected_cols]
+    if dropped_cols:
+        print(f"Deactivated {len(dropped_cols)} feature(s) via {FEATURES_CONFIG_PATH.name}: {dropped_cols}")
+    if track_mlflow and log_config_artifact and FEATURES_CONFIG_PATH.is_file():
+        log_active_artifact(str(FEATURES_CONFIG_PATH), artifact_path="config")
+
+    X_train_imp, X_test_imp, _ = run_feature_imputation(X_train=X_train, X_test=X_test)
+
+    print("\n--- Data Encoding ---")
+    preprocessor: ColumnTransformer = run_encoding_pipeline(
+        columns=list(X_train.columns),
+        target_column=args.target_column,
+    )
+
+    if args.mode == "clustering-only":
+        print("\n--- Baseline Clustering Training (Unsupervised) ---")
+        cluster_results = run_baseline_clustering_pipeline(
+            preprocessor=preprocessor,
+            X_train=X_train,
+            X_test=X_test,
+            y_train=y_train,
+            y_test=y_test,
+            X_domain_train=X_train_imp,
+            X_domain_test=X_test_imp,
+            n_clusters=args.n_clusters,
+            batch=args.batch,
+            random_state=seed,
+            log_mlflow=track_mlflow,
+        )
+
+        rules_results = None
+        if not args.skip_rules:
+            print("\n--- SkopeRules Training ---")
+            rules_results = run_skrope_pipeline(
+                X_train_domain=X_train_imp,
+                labels_train=cluster_results["labels_train"],
+                X_test_domain=X_test_imp,
+                labels_test=cluster_results["labels_test"],
+                precision_min=args.rule_precision_min,
+                recall_min=args.rule_recall_min,
+                random_state=seed,
+                log_mlflow=track_mlflow,
+            )
+
+        summary_lines = format_baseline_summary(
+            n_train=len(X_train),
+            n_test=len(X_test),
+            selected_cols=selected_cols,
+            dropped_cols=dropped_cols,
+            cluster_results=cluster_results,
+            rules_results=rules_results,
+        )
+        summary_lines.insert(1, f"Seed: {seed}")
+        print("\n" + "\n".join(summary_lines))
+        if track_mlflow:
+            md_lines = [
+                "# Baseline Clustering Evaluation Summary",
+                "",
+                *[f"- {line}" for line in summary_lines[1:]],
+                "",
+            ]
+            log_active_text("\n".join(md_lines), "run_summary.md")
+
+        run_metrics: Dict[str, float] = {
+            "train_rows": float(len(X_train)),
+            "test_rows": float(len(X_test)),
+            "n_clusters": float(cluster_results["n_clusters"]),
+            "n_encoded_features": float(cluster_results["n_encoded_features"]),
+            **cluster_results["train_metrics"],
+            **cluster_results["test_metrics"],
+            **(rules_results["metrics"] if rules_results is not None else {}),
+        }
+        return {
+            "seed": seed,
+            "metrics": run_metrics,
+            "algorithm": cluster_results["algorithm"],
+            "selected_cols": selected_cols,
+            "dropped_cols": dropped_cols,
+            "importance_df": None,
+        }
+
+    print("\n--- Regression Training ---")
+    reg_results = run_regression_pipeline(
+        preprocessor=preprocessor,
+        X_train=X_train,
+        y_train=y_train,
+        X_test=X_test,
+        y_test=y_test,
+        groups_train=groups_train,
+        tune=args.tune,
+        n_trials=args.n_trials,
+        cv_splits=args.cv_splits,
+        use_feature_selection=args.use_feature_selection,
+        n_features=args.n_features,
+        random_state=seed,
+        n_jobs=args.n_jobs,
+        mode=args.device,
+        log_mlflow=track_mlflow,
+    )
+
+    print("\n--- Interpretability (SHAP) ---")
+    shap_results = run_interpretability_pipeline(
+        regression_pipeline=reg_results["pipeline"],
+        X_train=X_train,
+        X_test=X_test,
+        max_samples=args.max_shap_samples,
+        random_state=seed,
+        log_mlflow=track_mlflow,
+    )
+    shap_train_df = shap_results["shap_train"]
+    shap_test_df = shap_results["shap_test"]
+
+    y_train_aligned = y_train.loc[shap_train_df.index]
+    y_test_aligned = y_test.loc[shap_test_df.index] if shap_test_df is not None else None
+    X_train_dom_aligned = X_train_imp.loc[shap_train_df.index]
+    X_test_dom_aligned = (
+        X_test_imp.loc[shap_test_df.index]
+        if shap_test_df is not None and X_test_imp is not None
+        else None
+    )
+
+    print("\n--- Clustering Training ---")
+    cluster_results = run_clustering_pipeline(
+        X_shap_train=shap_train_df,
+        X_shap_test=shap_test_df,
+        y_train=y_train_aligned,
+        y_test=y_test_aligned,
+        X_domain_train=X_train_dom_aligned,
+        X_domain_test=X_test_dom_aligned,
+        n_clusters=args.n_clusters,
+        batch=args.batch,
+        random_state=seed,
+        log_mlflow=track_mlflow,
+    )
+
+    rules_results = None
+    if not args.skip_rules:
+        print("\n--- SkopeRules Training ---")
+        rules_results = run_skrope_pipeline(
+            X_train_domain=X_train_dom_aligned,
+            labels_train=cluster_results["labels_train"],
+            X_test_domain=X_test_dom_aligned,
+            labels_test=cluster_results["labels_test"],
+            precision_min=args.rule_precision_min,
+            recall_min=args.rule_recall_min,
+            random_state=seed,
+            log_mlflow=track_mlflow,
+        )
+
+    tm = reg_results["test_metrics"]
+    cvm = reg_results["cv_metrics"]
+    bm = reg_results["baseline_metrics"]
+    top5 = shap_results["importance_df"].head(5)
+    ctm = cluster_results["train_metrics"]
+    cte = cluster_results["test_metrics"]
+
+    summary_lines = [
+        "--- Model Evaluation ---",
+        f"Seed: {seed}",
+        (
+            f"Dataset: {len(X_train) + len(X_test):,} rows "
+            f"(Train={len(X_train):,}, Test={len(X_test):,}) | "
+            f"Active Features={len(selected_cols)}"
+            + (f" | Deactivated={dropped_cols}" if dropped_cols else "")
+        ),
+        (
+            f"Baseline Test RMSE: {bm['baseline_test_rmse']:.4f} | "
+            f"XGBoost Test RMSE: {tm['test_rmse']:.4f} | MAE: {tm['test_mae']:.4f} | "
+            f"MedAE: {tm['test_medae']:.4f} | MAPE: {tm['test_mape']:.4f} | R2: {tm['test_r2']:.4f}"
+        ),
+    ]
+    if cvm:
+        summary_lines.append(
+            f"GroupKFold ({args.cv_splits}-fold) CV RMSE: {cvm['cv_rmse_mean']:.4f} +/- {cvm['cv_rmse_std']:.4f} | "
+            f"CV R2: {cvm['cv_r2_mean']:.4f} +/- {cvm['cv_r2_std']:.4f}"
+        )
+    summary_lines.append(
+        "Top 5 SHAP Drivers: "
+        + ", ".join(f"{r.feature} ({r.mean_abs_shap:.4f})" for r in top5.itertuples())
+    )
+    summary_lines.append(
+        f"Clustering ({cluster_results['algorithm']}, k={cluster_results['n_clusters']}): "
+        f"Train Sil={ctm.get('cluster_train_silhouette_score', float('nan')):.4f}, "
+        f"CH={ctm.get('cluster_train_calinski_harabasz_score', float('nan')):.1f}, "
+        f"DB={ctm.get('cluster_train_davies_bouldin_score', float('nan')):.4f}, "
+        f"Eta2={ctm.get('cluster_train_target_eta_squared', float('nan')):.4f}"
+    )
+    if cte:
+        summary_lines.append(
+            f"Clustering Test: Sil={cte.get('cluster_test_silhouette_score', float('nan')):.4f}, "
+            f"DB={cte.get('cluster_test_davies_bouldin_score', float('nan')):.4f}, "
+            f"Eta2={cte.get('cluster_test_target_eta_squared', float('nan')):.4f}, "
+            f"Spread={cte.get('cluster_test_target_cluster_spread', float('nan')):.4f}"
+        )
+    if rules_results is not None:
+        rm = rules_results["metrics"]
+        summary_lines.append(
+            f"SkopeRules: {int(rm['rules_total_count'])} rules across "
+            f"{int(rm['rules_clusters_with_rules'])}/{cluster_results['n_clusters']} clusters | "
+            f"Train Prec={rm['rules_train_mean_precision']:.3f}, Lift={rm['rules_train_mean_lift']:.2f} | "
+            f"Test Prec={rm.get('rules_test_mean_precision', 0.0):.3f}, Lift={rm.get('rules_test_mean_lift', 0.0):.2f}"
+        )
+
+    summary_text = "\n".join(summary_lines)
+    print(f"\n{summary_text}")
+    if track_mlflow:
+        md_lines = [
+            "# Model Evaluation Summary",
+            "",
+            *[f"- {line}" for line in summary_lines[1:]],
+            "",
+        ]
+        log_active_text("\n".join(md_lines), "run_summary.md")
+
+    run_metrics = {
+        "train_rows": float(len(X_train)),
+        "test_rows": float(len(X_test)),
+        "n_clusters": float(cluster_results["n_clusters"]),
+        **bm,
+        **reg_results["train_metrics"],
+        **tm,
+        **cvm,
+        **shap_results["train_metrics"],
+        **shap_results["test_metrics"],
+        **ctm,
+        **cte,
+        **(rules_results["metrics"] if rules_results is not None else {}),
+    }
+    return {
+        "seed": seed,
+        "metrics": run_metrics,
+        "algorithm": cluster_results["algorithm"],
+        "selected_cols": selected_cols,
+        "dropped_cols": dropped_cols,
+        "importance_df": shap_results["importance_df"],
+    }
 
 
 def main() -> None:
     args: argparse.Namespace = _parse_args()
     track_mlflow = not args.no_mlflow
+    is_multiseed = args.n_repeats is not None
+    base_run_name = "edumetric_clustering_baseline" if args.mode == "clustering-only" else "edumetric_pipeline"
+    clustering_algo = "minibatch_kmeans" if (args.batch and args.batch > 0) else "kmeans"
 
+    mlflow_handler: Optional[MLFlowHandler] = None
     run_ctx = nullcontext()
     if track_mlflow:
         try:
@@ -231,17 +551,22 @@ def main() -> None:
                 tracking_uri=args.mlflow_tracking_uri,
             )
             if mlflow_handler.enabled:
+                parent_tags: Dict[str, Any] = {
+                    "pipeline": "main",
+                    "mode": args.mode,
+                    "clustering_algorithm": clustering_algo,
+                    "multi_seed": str(is_multiseed).lower(),
+                }
+                if is_multiseed:
+                    parent_tags["n_repeats"] = str(args.n_repeats)
                 run_ctx = mlflow_handler.start_run(
-                    run_name="edumetric_clustering_baseline" if args.mode == "clustering-only" else "edumetric_pipeline",
-                    tags={
-                        "pipeline": "main",
-                        "mode": args.mode,
-                        "clustering_algorithm": "minibatch_kmeans" if (args.batch and args.batch > 0) else "kmeans",
-                    },
+                    run_name=f"{base_run_name}_multiseed" if is_multiseed else base_run_name,
+                    tags=parent_tags,
                 )
         except Exception as e:
             print(f"[WARNING] Failed to initialize MLflow tracking ({e}); continuing without MLflow.")
             track_mlflow = False
+            mlflow_handler = None
 
     with run_ctx:
         print("\n--- Data ETL ---")
@@ -272,233 +597,107 @@ def main() -> None:
         if args.save_to_db:
             print(f"Saved output table: '{args.output_table}' in {args.db_path}")
 
-        print("\n--- Data Splitting ---")
-        X_train, X_test, y_train, y_test = run_train_test_split(
-            df=df_model,
-            target_column=args.target_column,
-            group_column=args.group_column,
-            test_size=args.test_size,
-            random_state=args.random_state,
-        )
-        print(
-            f"Train: {X_train.shape[0]:,} rows ({X_train[args.group_column].nunique():,} unique schools) | "
-            f"Test: {X_test.shape[0]:,} rows ({X_test[args.group_column].nunique():,} unique schools)"
-        )
-
-        print("\n--- Data Imputation ---")
-        index_cols = [args.group_column, "NU_ANO_CENSO"]
-        X_train = X_train.set_index(index_cols)
-        X_test = X_test.set_index(index_cols)
-        y_train.index = X_train.index
-        y_test.index = X_test.index
-        groups_train = pd.Series(
-            X_train.index.get_level_values(args.group_column),
-            index=X_train.index,
-            name=args.group_column,
-        )
-
-        active_set = set(ACTIVE_FEATURES)
-        selected_cols = [c for c in X_train.columns if c in active_set]
-        dropped_cols = [c for c in X_train.columns if c not in active_set]
-        if not selected_cols:
-            raise ValueError(
-                f"No active features from {FEATURES_CONFIG_PATH} match the modeling DataFrame columns."
+        if not is_multiseed:
+            _run_single_seed_experiment(
+                df_model=df_model,
+                args=args,
+                seed=args.random_state,
+                track_mlflow=track_mlflow,
+                log_config_artifact=True,
             )
-        X_train = X_train[selected_cols]
-        X_test = X_test[selected_cols]
-        if dropped_cols:
-            print(f"Deactivated {len(dropped_cols)} feature(s) via {FEATURES_CONFIG_PATH.name}: {dropped_cols}")
-        if track_mlflow and FEATURES_CONFIG_PATH.is_file():
-            log_active_artifact(str(FEATURES_CONFIG_PATH), artifact_path="config")
-
-        X_train_imp, X_test_imp, _ = run_feature_imputation(X_train=X_train, X_test=X_test)
-
-        print("\n--- Data Encoding ---")
-        preprocessor: ColumnTransformer = run_encoding_pipeline(
-            columns=list(X_train.columns),
-            target_column=args.target_column,
-        )
-
-        if args.mode == "clustering-only":
-            print("\n--- Baseline Clustering Training (Unsupervised) ---")
-            cluster_results = run_baseline_clustering_pipeline(
-                preprocessor=preprocessor,
-                X_train=X_train,
-                X_test=X_test,
-                y_train=y_train,
-                y_test=y_test,
-                X_domain_train=X_train_imp,
-                X_domain_test=X_test_imp,
-                n_clusters=args.n_clusters,
-                batch=args.batch,
-                random_state=args.random_state,
-                log_mlflow=track_mlflow,
-            )
-
-            rules_results = None
-            if not args.skip_rules:
-                print("\n--- SkopeRules Training ---")
-                rules_results = run_skrope_pipeline(
-                    X_train_domain=X_train_imp,
-                    labels_train=cluster_results["labels_train"],
-                    X_test_domain=X_test_imp,
-                    labels_test=cluster_results["labels_test"],
-                    precision_min=args.rule_precision_min,
-                    recall_min=args.rule_recall_min,
-                    random_state=args.random_state,
-                    log_mlflow=track_mlflow,
-                )
-
-            summary_lines = format_baseline_summary(
-                n_train=len(X_train),
-                n_test=len(X_test),
-                selected_cols=selected_cols,
-                dropped_cols=dropped_cols,
-                cluster_results=cluster_results,
-                rules_results=rules_results,
-            )
-            print("\n" + "\n".join(summary_lines))
-            if track_mlflow:
-                md_lines = [
-                    "# Baseline Clustering Evaluation Summary",
-                    "",
-                    *[f"- {line}" for line in summary_lines[1:]],
-                    "",
-                ]
-                log_active_text("\n".join(md_lines), "run_summary.md")
             return
 
-        print("\n--- Regression Training ---")
-        reg_results = run_regression_pipeline(
-            preprocessor=preprocessor,
-            X_train=X_train,
-            y_train=y_train,
-            X_test=X_test,
-            y_test=y_test,
-            groups_train=groups_train,
-            tune=args.tune,
-            n_trials=args.n_trials,
-            cv_splits=args.cv_splits,
-            use_feature_selection=args.use_feature_selection,
-            n_features=args.n_features,
-            random_state=args.random_state,
-            n_jobs=args.n_jobs,
-            mode=args.device,
-            log_mlflow=track_mlflow,
-        )
+        n_repeats: int = int(args.n_repeats)
+        seeds: List[int] = generate_random_seeds(n_repeats)
+        logger.info("Multi-seed experiment activated: n_repeats=%d, seeds=%s", n_repeats, seeds)
+        print(f"\n=== Multi-Seed Experiment Activated ({n_repeats} repetitions) | Seeds: {seeds} ===")
 
-        print("\n--- Interpretability (SHAP) ---")
-        shap_results = run_interpretability_pipeline(
-            regression_pipeline=reg_results["pipeline"],
-            X_train=X_train,
-            X_test=X_test,
-            max_samples=args.max_shap_samples,
-            random_state=args.random_state,
-            log_mlflow=track_mlflow,
-        )
-        shap_train_df = shap_results["shap_train"]
-        shap_test_df = shap_results["shap_test"]
+        if track_mlflow:
+            log_active_params(
+                {
+                    "n_repeats": n_repeats,
+                    "seeds": ",".join(str(s) for s in seeds),
+                }
+            )
+            if FEATURES_CONFIG_PATH.is_file():
+                log_active_artifact(str(FEATURES_CONFIG_PATH), artifact_path="config")
 
-        y_train_aligned = y_train.loc[shap_train_df.index]
-        y_test_aligned = y_test.loc[shap_test_df.index] if shap_test_df is not None else None
-        X_train_dom_aligned = X_train_imp.loc[shap_train_df.index]
-        X_test_dom_aligned = (
-            X_test_imp.loc[shap_test_df.index]
-            if shap_test_df is not None and X_test_imp is not None
+        per_run_results: List[Dict[str, Any]] = []
+        for idx, seed in enumerate(seeds, start=1):
+            print(f"\n================ Repetition {idx}/{n_repeats} | Seed: {seed} ================")
+            logger.info("Starting repetition %d/%d with random seed=%d", idx, n_repeats, seed)
+
+            child_ctx = nullcontext()
+            if track_mlflow and mlflow_handler is not None and mlflow_handler.enabled:
+                child_ctx = mlflow_handler.start_run(
+                    run_name=f"{base_run_name}_rep_{idx:02d}_seed_{seed}",
+                    tags={
+                        "pipeline": "main",
+                        "mode": args.mode,
+                        "clustering_algorithm": clustering_algo,
+                        "repeat_index": str(idx),
+                        "seed": str(seed),
+                    },
+                    nested=True,
+                )
+
+            with child_ctx:
+                if track_mlflow:
+                    log_active_params({"repeat_index": idx})
+                res = _run_single_seed_experiment(
+                    df_model=df_model,
+                    args=args,
+                    seed=seed,
+                    track_mlflow=track_mlflow,
+                    log_config_artifact=True,
+                )
+                per_run_results.append(res)
+
+            logger.info("Completed repetition %d/%d (seed=%d)", idx, n_repeats, seed)
+
+        agg_stats = aggregate_seed_metrics([r["metrics"] for r in per_run_results])
+        agg_shap_df = (
+            aggregate_shap_importance([r["importance_df"] for r in per_run_results if r["importance_df"] is not None])
+            if args.mode != "clustering-only"
             else None
         )
 
-        print("\n--- Clustering Training ---")
-        cluster_results = run_clustering_pipeline(
-            X_shap_train=shap_train_df,
-            X_shap_test=shap_test_df,
-            y_train=y_train_aligned,
-            y_test=y_test_aligned,
-            X_domain_train=X_train_dom_aligned,
-            X_domain_test=X_test_dom_aligned,
-            n_clusters=args.n_clusters,
-            batch=args.batch,
-            random_state=args.random_state,
-            log_mlflow=track_mlflow,
+        first_res = per_run_results[0]
+        agg_summary_lines = format_multiseed_summary(
+            mode=args.mode,
+            seeds=seeds,
+            total_rows=int(df_model[args.target_column].notna().sum())
+            if args.target_column in df_model.columns
+            else len(df_model),
+            selected_cols=first_res["selected_cols"],
+            dropped_cols=first_res["dropped_cols"],
+            algorithm=first_res["algorithm"],
+            agg_stats=agg_stats,
+            cv_splits=args.cv_splits,
+            agg_shap_df=agg_shap_df,
         )
+        print("\n" + "\n".join(agg_summary_lines))
+        logger.info("Multi-seed aggregated evaluation completed across seeds=%s", seeds)
 
-        rules_results = None
-        if not args.skip_rules:
-            print("\n--- SkopeRules Training ---")
-            rules_results = run_skrope_pipeline(
-                X_train_domain=X_train_dom_aligned,
-                labels_train=cluster_results["labels_train"],
-                X_test_domain=X_test_dom_aligned,
-                labels_test=cluster_results["labels_test"],
-                precision_min=args.rule_precision_min,
-                recall_min=args.rule_recall_min,
-                random_state=args.random_state,
-                log_mlflow=track_mlflow,
-            )
-
-        tm = reg_results["test_metrics"]
-        cvm = reg_results["cv_metrics"]
-        bm = reg_results["baseline_metrics"]
-        top5 = shap_results["importance_df"].head(5)
-        ctm = cluster_results["train_metrics"]
-        cte = cluster_results["test_metrics"]
-
-        summary_lines = [
-            "--- Model Evaluation ---",
-            (
-                f"Dataset: {len(X_train) + len(X_test):,} rows "
-                f"(Train={len(X_train):,}, Test={len(X_test):,}) | "
-                f"Active Features={len(selected_cols)}"
-                + (f" | Deactivated={dropped_cols}" if dropped_cols else "")
-            ),
-            (
-                f"Baseline Test RMSE: {bm['baseline_test_rmse']:.4f} | "
-                f"XGBoost Test RMSE: {tm['test_rmse']:.4f} | MAE: {tm['test_mae']:.4f} | "
-                f"MedAE: {tm['test_medae']:.4f} | MAPE: {tm['test_mape']:.4f} | R2: {tm['test_r2']:.4f}"
-            ),
-        ]
-        if cvm:
-            summary_lines.append(
-                f"GroupKFold ({args.cv_splits}-fold) CV RMSE: {cvm['cv_rmse_mean']:.4f} +/- {cvm['cv_rmse_std']:.4f} | "
-                f"CV R2: {cvm['cv_r2_mean']:.4f} +/- {cvm['cv_r2_std']:.4f}"
-            )
-        summary_lines.append(
-            "Top 5 SHAP Drivers: "
-            + ", ".join(f"{r.feature} ({r.mean_abs_shap:.4f})" for r in top5.itertuples())
-        )
-        summary_lines.append(
-            f"Clustering ({cluster_results['algorithm']}, k={cluster_results['n_clusters']}): "
-            f"Train Sil={ctm.get('cluster_train_silhouette_score', float('nan')):.4f}, "
-            f"CH={ctm.get('cluster_train_calinski_harabasz_score', float('nan')):.1f}, "
-            f"DB={ctm.get('cluster_train_davies_bouldin_score', float('nan')):.4f}, "
-            f"Eta2={ctm.get('cluster_train_target_eta_squared', float('nan')):.4f}"
-        )
-        if cte:
-            summary_lines.append(
-                f"Clustering Test: Sil={cte.get('cluster_test_silhouette_score', float('nan')):.4f}, "
-                f"DB={cte.get('cluster_test_davies_bouldin_score', float('nan')):.4f}, "
-                f"Eta2={cte.get('cluster_test_target_eta_squared', float('nan')):.4f}, "
-                f"Spread={cte.get('cluster_test_target_cluster_spread', float('nan')):.4f}"
-            )
-        if rules_results is not None:
-            rm = rules_results["metrics"]
-            summary_lines.append(
-                f"SkopeRules: {int(rm['rules_total_count'])} rules across "
-                f"{int(rm['rules_clusters_with_rules'])}/{cluster_results['n_clusters']} clusters | "
-                f"Train Prec={rm['rules_train_mean_precision']:.3f}, Lift={rm['rules_train_mean_lift']:.2f} | "
-                f"Test Prec={rm.get('rules_test_mean_precision', 0.0):.3f}, Lift={rm.get('rules_test_mean_lift', 0.0):.2f}"
-            )
-
-        summary_text = "\n".join(summary_lines)
-        print(f"\n{summary_text}")
         if track_mlflow:
-            md_lines = [
-                "# Model Evaluation Summary",
-                "",
-                *[f"- {line}" for line in summary_lines[1:]],
-                "",
-            ]
-            log_active_text("\n".join(md_lines), "run_summary.md")
+            log_active_metrics(flatten_aggregated_metrics_for_mlflow(agg_stats))
+            payload: Dict[str, Any] = {
+                "mode": args.mode,
+                "n_repeats": n_repeats,
+                "seeds": seeds,
+                "per_run": [
+                    {"repeat_index": i, "seed": r["seed"], "metrics": r["metrics"]}
+                    for i, r in enumerate(per_run_results, start=1)
+                ],
+                "aggregated_metrics": agg_stats,
+            }
+            if agg_shap_df is not None and not agg_shap_df.empty:
+                payload["aggregated_shap_importance"] = agg_shap_df.to_dict(orient="records")
+            log_active_dict(payload, "multi_seed_results.json")
+            log_active_text(
+                build_multiseed_markdown_report(agg_summary_lines, seeds=seeds, agg_stats=agg_stats),
+                "run_summary.md",
+            )
 
 
 ########################################################################################################################

@@ -2,17 +2,26 @@
 End-to-end integration tests for MLflow fallback safety and the complete
 `src/main.py` pipeline execution from DuckDB ETL through K-Means & SkopeRules.
 """
+import json
 import math
 import sys
 from pathlib import Path
 
 import duckdb
 import mlflow
+import numpy as np
+import pandas as pd
+import pytest
 from mlflow.tracking import MlflowClient
 
 import edumetric_kdd.main as main_cli
 import edumetric_kdd.observability.mlflow_sevice as mlflow_service
 from edumetric_kdd.observability.mlflow_sevice import MLFlowHandler
+from edumetric_kdd.pipelines.pipeline_multiseed import (
+    aggregate_seed_metrics,
+    aggregate_shap_importance,
+    generate_random_seeds,
+)
 
 
 def test_mlflow_handler_unreachable_http_fallback(tmp_path: Path, monkeypatch) -> None:
@@ -164,3 +173,121 @@ def test_full_cli_main_end_to_end(
 
     assert "clustering/head_to_head_comparison.json" not in artifacts
     assert "clustering/emeans_shap_drivers_heatmap.png" not in artifacts
+
+
+def test_multiseed_helpers_math_and_seed_generation() -> None:
+    """Verify random seed generation uniqueness/bounds and sample std (ddof=1) aggregation."""
+    seeds = generate_random_seeds(8)
+    assert len(seeds) == 8
+    assert len(set(seeds)) == 8
+    assert all(1 <= s < 1_000_000_000 for s in seeds)
+
+    with pytest.raises(ValueError):
+        generate_random_seeds(0)
+
+    agg = aggregate_seed_metrics(
+        [
+            {"test_rmse": 0.40, "test_r2": 0.60},
+            {"test_rmse": 0.50, "test_r2": 0.70},
+            {"test_rmse": 0.60, "test_r2": 0.80},
+        ]
+    )
+    assert math.isclose(agg["test_rmse"]["mean"], 0.50, rel_tol=1e-9)
+    assert math.isclose(agg["test_rmse"]["std"], float(np.std([0.40, 0.50, 0.60], ddof=1)), rel_tol=1e-9)
+    assert math.isclose(agg["test_r2"]["mean"], 0.70, rel_tol=1e-9)
+
+    df1 = pd.DataFrame({"feature": ["A", "B"], "mean_abs_shap": [0.4, 0.1], "importance_share": [0.8, 0.2]})
+    df2 = pd.DataFrame({"feature": ["A", "B"], "mean_abs_shap": [0.6, 0.3], "importance_share": [0.67, 0.33]})
+    agg_shap = aggregate_shap_importance([df1, df2])
+    assert list(agg_shap["feature"]) == ["A", "B"]
+    assert math.isclose(agg_shap.loc[0, "mean_abs_shap_mean"], 0.5, rel_tol=1e-9)
+    assert math.isclose(agg_shap.loc[0, "mean_abs_shap_std"], float(np.std([0.4, 0.6], ddof=1)), rel_tol=1e-9)
+
+
+def test_multiseed_cli_full_and_clustering_only(
+    populated_test_db: str,
+    isolated_mlflow_uri: dict,
+    monkeypatch,
+    capsys,
+) -> None:
+    """
+    Verify `--n-repeats` runs multiple random seeds, logs each run's seed in nested MLflow runs
+    and console output, and reports final metrics as `mean +/- std` in both modes.
+    """
+    # 1. Full mode with --n-repeats 2
+    argv_full = [
+        "src/main.py",
+        "--db-path",
+        populated_test_db,
+        "--experiment-name",
+        isolated_mlflow_uri["experiment_name"],
+        "--mlflow-tracking-uri",
+        isolated_mlflow_uri["tracking_uri"],
+        "--n-repeats",
+        "2",
+        "--cv-splits",
+        "3",
+        "--n-clusters",
+        "3",
+    ]
+    monkeypatch.setattr(sys, "argv", argv_full)
+    main_cli.main()
+    captured_full = capsys.readouterr().out
+
+    assert "Aggregated Model Evaluation (N=2 Seeds)" in captured_full
+    assert "XGBoost Test RMSE:" in captured_full and "+/-" in captured_full
+    assert "Clustering (kmeans, k=3): Train Sil=" in captured_full
+
+    client = MlflowClient(isolated_mlflow_uri["tracking_uri"])
+    exp = client.get_experiment_by_name(isolated_mlflow_uri["experiment_name"])
+    assert exp is not None
+
+    parent_runs = client.search_runs(
+        [exp.experiment_id],
+        filter_string="tags.multi_seed = 'true'",
+        order_by=["start_time DESC"],
+    )
+    assert len(parent_runs) == 1
+    parent = parent_runs[0]
+    assert parent.data.params["n_repeats"] == "2"
+    logged_seeds = [int(s) for s in parent.data.params["seeds"].split(",")]
+    assert len(logged_seeds) == 2
+    for s in logged_seeds:
+        assert f"Seed: {s}" in captured_full
+
+    assert "agg_test_rmse_mean" in parent.data.metrics
+    assert "agg_test_rmse_std" in parent.data.metrics
+    assert "agg_cluster_test_silhouette_score_mean" in parent.data.metrics
+
+    child_runs = client.search_runs(
+        [exp.experiment_id],
+        filter_string=f"tags.mlflow.parentRunId = '{parent.info.run_id}'",
+    )
+    assert len(child_runs) == 2
+    child_seeds = {int(r.data.params["random_state"]) for r in child_runs}
+    assert child_seeds == set(logged_seeds)
+
+    local_json = client.download_artifacts(parent.info.run_id, "multi_seed_results.json")
+    payload = json.loads(Path(local_json).read_text(encoding="utf-8"))
+    assert payload["seeds"] == logged_seeds
+    assert len(payload["per_run"]) == 2
+
+    # 2. Clustering-only mode with --repeat-seeds alias and --no-mlflow
+    argv_cluster = [
+        "src/main.py",
+        "--db-path",
+        populated_test_db,
+        "--mode",
+        "clustering-only",
+        "--repeat-seeds",
+        "2",
+        "--n-clusters",
+        "3",
+        "--skip-rules",
+        "--no-mlflow",
+    ]
+    monkeypatch.setattr(sys, "argv", argv_cluster)
+    main_cli.main()
+    captured_cluster = capsys.readouterr().out
+    assert "Aggregated Baseline Clustering Evaluation (Unsupervised, N=2 Seeds)" in captured_cluster
+    assert "Train Sil=" in captured_cluster and "+/-" in captured_cluster

@@ -375,7 +375,9 @@ The preprocessing pipeline in `src/edumetric_kdd/etl/preprocess.py` applies the 
 | `--target-column` | `VL_NOTA_MEDIA` | Target SAEB column for modeling |
 | `--group-column` | `CO_ENTIDADE` | Group column for leak-free train/test split |
 | `--test-size` | `0.2` | Proportion of school groups allocated to the test set |
-| `--random-state` | `42` | Random seed for reproducible splitting |
+| `--mode` | `full` | Execution mode: `full` (`Regression -> SHAP -> Clustering`) or `clustering-only` (unsupervised baseline) |
+| `--random-state` | `42` | Random seed for reproducible single-seed splitting, modeling, and clustering |
+| `--n-repeats` (`--repeat-seeds`) | `None` | Repeat the experiment `N` times with randomly generated seeds, log each run's seed, and report final metrics as `mean +/- std` |
 | `--experiment-name` | `edumetric` | MLflow experiment name |
 | `--mlflow-tracking-uri` | `None` | MLflow tracking server URI (defaults to `MLFLOW_TRACKING_URI` or `data/mlflow.db`) |
 | `--no-mlflow` | `False` | Disable MLflow tracking for the run |

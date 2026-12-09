@@ -26,4 +26,19 @@ docker compose run --rm backend edumetric-kdd \
   --device "CUDA" \
   --random-state 42
 
+# Repeat experiment N times with random seeds and report mean +/- std:
+# docker compose run --rm backend edumetric-kdd \
+#   --n-clusters 5 \
+#   --n-repeats 5 \
+#   --device "CUDA"
+
+# Full run w/ seed repetition;
+# docker compose run --rm backend edumetric-kdd \
+#   --n-clusters 5 \
+#   --n-repeats 5 \
+#   --tune --n-trials 25 \
+#   --cv-splits 5 \
+#   --device "CUDA" \
+#   --save-to-db
+
 docker compose down
