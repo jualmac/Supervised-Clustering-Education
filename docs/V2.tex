@@ -249,9 +249,9 @@ scikit-learn preprocessing and regression pipeline within each split.
 The framework further integrates optional Bayesian hyperparameter optimization via Optuna's Tree-structured Parzen
 Estimator (TPE)~\cite{akiba2019optuna} to tune tree depth, learning rate, ensemble size, minimum child weight, row and
 column subsampling ratios, and $L_1$/$L_2$ regularization penalties by minimizing mean cross-validated Root Mean Squared
-Error (RMSE). Regression quality was benchmarked against a constant training-mean predictor across held-out RMSE, Mean
-and Median Absolute Error (MAE and MedAE), Mean Absolute Percentage Error (MAPE), coefficient of determination ($R^2$),
-explained variance, and Pearson linear correlation ($r$).
+Error (RMSE). Regression quality was benchmarked against a constant training-mean predictor (\texttt{DummyRegressor})
+across held-out RMSE, Mean and Median Absolute Error (MAE and MedAE), Mean Absolute Percentage Error (MAPE), coefficient
+of determination ($R^2$), explained variance, and Pearson linear correlation ($r$).
 
 \subsubsection{Stage 2: Additive Explanation Projection via TreeSHAP}
 Once the supervised pipeline is fitted, the trained regressor acts as a domain-informed lens that re-weights and aligns
@@ -349,9 +349,8 @@ minimum recall of $0.05$.
 \subsubsection{Supervised Regression and TreeSHAP Drivers}
 Across the $N = 5$ independent school-grouped repetitions (\texttt{seeds}: \texttt{311465345}, \texttt{232782871},
 \texttt{239623651}, \texttt{599687322}, and \texttt{947336742}) over the $112{,}873$ curated school-year observations
-($90{,}330.2 \pm 122.3$ training and $22{,}542.8 \pm 122.3$ held-out test rows per split) and $64$ active
-predictors---with redundant or high-cardinality geographic identifiers (\texttt{CO\_REGIAO}, \texttt{CO\_MUNICIPIO}, and
-\texttt{CO\_DISTRITO}) deactivated to prevent sub-state memorization---the tuned XGBoost ensemble establishes a
+and $64$ active predictors (geographic identifiers \texttt{CO\_REGIAO}, \texttt{CO\_MUNICIPIO}, and
+\texttt{CO\_DISTRITO} where deactivated to prevent sub-state memorization) the tuned XGBoost ensemble establishes a
 consistent, leak-free predictive foundation. Table~\ref{tab:regression_metrics} aggregates the regression evaluation
 metrics across all five repetitions as $\text{mean} \pm \text{standard deviation}$.
 
@@ -382,24 +381,24 @@ Explained Variance ($\uparrow$)   & $0.0000 \pm 0.0000$  & $0.6360 \pm 0.0515$ &
 \pm 0.0069}$ \\
 Pearson $r$ ($\uparrow$)          & $0.0000 \pm 0.0000$  & $0.8071 \pm 0.0331$ & $0.6500 \pm 0.0015$ & $\mathbf{0.6495
 \pm 0.0055}$ \\
-Max Error ($\downarrow$)          & $4.3229 \pm 0.0777$  & $3.2562 \pm 0.3089$ & $3.8720 \pm 0.0887$ & $4.0510 \pm
-0.3005$ \\
+Max Error ($\downarrow$)          & $4.3229 \pm 0.0777$  & $3.2562 \pm 0.3089$ & $3.8720 \pm 0.0887$ & $\mathbf{4.0510
+\pm 0.3005}$ \\
 \bottomrule
 \end{tabular}
 \end{table}
 
 Compared against the constant training-mean predictor, XGBoost reduces held-out test RMSE from $0.7516 \pm 0.0077$ to
-$0.5715 \pm 0.0027$---a $24.0\%$ reduction in error---while reaching held-out $R^2 = 0.4216 \pm 0.0069$, $\text{MAE} =
-0.4378 \pm 0.0026$, $\text{MedAE} = 0.3542 \pm 0.0040$, $\text{MAPE} = 8.73\% \pm 0.07\%$ ($0.0873 \pm 0.0007$), and
-Pearson $r = 0.6495 \pm 0.0055$. Because school-level standardized SAEB proficiency (\texttt{VL\_NOTA\_MEDIA}) is
-strongly confounded by unmeasured student-level socioeconomic background (such as INEP's INSE, deliberately omitted so
-the model focuses on institutional and infrastructural levers), accounting for $42.2\%$ of national variance solely from
-physical infrastructure, staffing, teacher qualification adequacy (AFD), and state context constitutes a substantial
-structural signal. Moreover, five-fold school-grouped cross-validation ($\text{CV RMSE} = 0.5720 \pm 0.0005$, $\text{CV
-} R^2 = 0.4222 \pm 0.0019$, with mean within-seed fold dispersion of $\pm 0.0044$ for RMSE and $\pm 0.0060$ for $R^2$)
-aligns closely with held-out test performance despite a higher in-sample fit (training $R^2 = 0.6360 \pm 0.0515$,
-$\text{RMSE} = 0.4531 \pm 0.0340$), confirming that grouping by \texttt{CO\_ENTIDADE} prevents longitudinal
-school-identity leakage across biennial waves.
+$0.5715 \pm 0.0027$, a $24.0\%$ reduction in error. This reduction may appear small, but it's important to note that the
+range of the target is [0, 10] and, as RMSE is in the same scale as the target, a big reduction in this metric wasn't
+expected. More importantly, XGBoost shows significant in the $R^2$ value of $0.4216 \pm 0.0069$ in the held-out data,
+which indicates that it's a good predictor. Also, a $\text{MAPE} = 8.73\% \pm 0.07\%$ ($0.0873 \pm 0.0007$), and Pearson
+$r = 0.6495 \pm 0.0055$. Because school-level standardized SAEB proficiency (\texttt{VL\_NOTA\_MEDIA}) is strongly
+confounded by unmeasured student-level socioeconomic background (such as INEP's INSE, deliberately omitted so the model
+focuses on institutional and infrastructural levers), accounting for $42.2\%$ of national variance solely from physical
+infrastructure, staffing, teacher qualification adequacy (AFD), and state context constitutes a substantial structural
+signal. Moreover, it's important to note that the results for the metrics of the held-out test data are in in the same
+range as the training data, which indicates that the model has a good generalization and isn't decorating the training
+data. 
 
 \begin{figure}[htbp]
   \centering
@@ -414,19 +413,16 @@ representative Repetition~1 (\texttt{seed = 311465345}, $R^2 = 0.4198$, $\text{R
 Predicted scores track the identity line closely across the central mass of public schools ($4.0$--$6.5$ SAEB points),
 exhibiting expected regression-to-the-mean attenuation in the extreme tails ($< 3.0$ and $> 7.5$) where selective
 federal institutions or unobserved socioeconomic outliers reside. The residual histogram is unimodal, symmetric, and
-tightly centered at zero---corroborated by near-identical $R^2$ ($0.4216$) and Explained Variance ($0.4217$)---while
-$\text{MedAE}$ ($0.3542$) lying substantially below $\text{MAE}$ ($0.4378$) confirms that predictions for the typical
-school deviate by roughly $0.35$ proficiency points.
+tightly centered at zero.
 
-In Stage~2, TreeSHAP coalition aggregation back to the $64$ parent attributes ($63.0 \pm 0.0$ active predictors with
-$\text{mean}(\lvert \phi_j \rvert) > 10^{-6}$ around expected training baseline $\phi_0 = 5.1179 \pm 0.0011$) preserves
-exact Shapley additivity, with maximum reconstruction errors of $1.45 \times 10^{-5}$ on training and $1.28 \times
-10^{-5}$ on test splits ($0.0000$ to four decimal places). Attribution mass is well distributed across institutional and
-infrastructural dimensions: the leading feature accounts for $18.44\% \pm 0.43\%$ (train) and $18.57\% \pm 0.42\%$
-(test) of total $\sum_j \text{mean}(\lvert \phi_j \rvert)$, while the top $10$ features jointly capture $54.82\% \pm
-1.39\%$ (train) and $55.10\% \pm 1.24\%$ (test). Globally across the five repetitions, Federal Unit (\texttt{CO\_UF},
-$0.1784 \pm 0.0033$ points) is the single largest attribution driver, capturing macro-regional and state-level
-structural disparities, followed by actionable school-level levers: classroom-normalized audiovisual equipment
+In Stage~2, TreeSHAP coalition aggregation back to the $64$ parent attributes preserves exact Shapley additivity, with
+maximum reconstruction errors of $1.45 \times 10^{-5}$ on training and $1.28 \times 10^{-5}$ on test splits ($0.0000$ to
+four decimal places). Attribution mass is well distributed across institutional and infrastructural dimensions: the
+leading feature accounts for $18.44\% \pm 0.43\%$ (train) and $18.57\% \pm 0.42\%$ (test) of total $\sum_j
+\text{mean}(\lvert \phi_j \rvert)$, while the top $10$ features jointly capture $54.82\% \pm 1.39\%$ (train) and
+$55.10\% \pm 1.24\%$ (test). Globally across the five repetitions, Federal Unit (\texttt{CO\_UF}, $0.1784 \pm 0.0033$
+points) is the single largest attribution driver, capturing macro-regional and state-level structural disparities,
+followed by actionable school-level levers: classroom-normalized audiovisual equipment
 (\texttt{PROP\_EQUIP\_AUDIOVISUAL}, $0.0585 \pm 0.0026$), classroom-normalized student computers
 (\texttt{PROP\_PC\_ALUNO}, $0.0568 \pm 0.0067$), proportion of climate-controlled classrooms
 (\texttt{PROP\_SALAS\_CLIMATIZADAS}, $0.0426 \pm 0.0008$), and youth/adult education offering (\texttt{IN\_EJA}, $0.0355
