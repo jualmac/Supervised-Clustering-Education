@@ -120,21 +120,20 @@ findings, and Section~6 concludes the paper with directions for future work.
 \subsection{Objectives}
 \lipsum[1-2]
 
-% Also add general data exploration -> Mostly from eda.ipynb;
 \subsection{Data Sources}
 This study integrates three official open-data repositories maintained by the National Institute for Educational Studies
-and Research Anísio Teixeira (INEP), summarized in Table~\ref{tab:data_sources}. All raw files are ingested into an
-analytical DuckDB database, audited for cross-year schema drift, and linked longitudinally at the school-year level via
-the unique institutional identifier (\texttt{CO\_ENTIDADE}) and reference year (\texttt{NU\_ANO\_CENSO}). Explanatory
-attributes are drawn from the Basic Education School Census (\textit{Censo Escolar da Educação Básica})~\cite{censo} and
-the Teacher Qualification Adequacy indicator (\textit{Adequação da Formação Docente} -- AFD)~\cite{afd}, capturing
-physical infrastructure, basic utilities, accessibility, pedagogical and ICT equipment, staffing, governance, and the
-distribution of lower secondary teaching assignments across INEP's five qualification tiers. School-level academic
-outcomes are obtained from the Basic Education Assessment System and Development Index (SAEB/IDEB) release for lower
-secondary education (\textit{Anos Finais}, grades 6--9)~\cite{ideb}; the mean standardized proficiency score across
-Mathematics and Portuguese (\texttt{VL\_NOTA\_MEDIA}) serves as the continuous regression target, whereas concurrent
-SAEB sub-scores, pass-rate yield metrics, and composite IDEB values are excluded from the predictor set to prevent
-target leakage.
+and Research Anísio Teixeira (INEP), summarized in Table~\ref{tab:data_sources}. All raw files were ingested into a
+DuckDB database, where they were audited for differences in column names across the years collected, and linked
+longitudinally at the school-year level using the unique institutional identifier (\texttt{CO\_ENTIDADE}) and reference
+year (\texttt{NU\_ANO\_CENSO}). Explanatory attributes were drawn from the Basic Education School Census (\textit{Censo
+Escolar da Educação Básica})~\cite{censo} and the Teacher Qualification Adequacy indicator (\textit{Adequação da
+Formação Docente} -- AFD)~\cite{afd}, capturing physical infrastructure, basic utilities, accessibility, pedagogical and
+ICT equipment, staffing, governance, and the distribution of lower secondary teaching assignments across INEP's five
+qualification tiers. School-level academic outcomes were obtained from the Basic Education Assessment System and
+Development Index (SAEB) release for lower secondary education (\textit{Anos Finais}, grades 6--9)~\cite{ideb}; the mean
+standardized proficiency score across Mathematics and Portuguese (\texttt{VL\_NOTA\_MEDIA}) served as the continuous
+regression target, whereas concurrent SAEB sub-scores, pass-rate yield metrics, and composite IDEB values were excluded
+from the predictor set to prevent target leakage.
 
 \begin{table}[htbp]
 \centering
@@ -151,31 +150,40 @@ collegial governance (explanatory features). \\ \addlinespace \textbf{Teacher Qu
 2019--2025 \newline ($1{,}232{,}936$ records) & Percentage of lower secondary classes taught by faculty in qualification
 Categories~1--5 (explanatory features). \\
 \addlinespace
-\textbf{SAEB / IDEB} (\textit{Anos Finais})~\cite{ideb} & Biennial, up to 2025 \newline ($528{,}055$ records) &
-Standardized Mathematics and Portuguese mean proficiency (\texttt{VL\_NOTA\_MEDIA}, continuous target variable). \\
+\textbf{SAEB} (\textit{Anos Finais})~\cite{ideb} & Biennial, up to 2025 \newline ($528{,}055$ records) & Standardized
+Mathematics and Portuguese mean proficiency (\texttt{VL\_NOTA\_MEDIA}, continuous target variable). \\
 \bottomrule
 \end{tabularx}
 \end{table}
 
-To align annual census attributes with biennial SAEB evaluation waves (2019, 2021, 2023, and 2025), 2022 School Census
-records are mapped as a structural proxy for the 2021 cycle to mitigate severe reporting disruptions during the COVID-19
-pandemic. Cohort selection retains formally regulated federal, state, and municipal public schools offering regular
-education that remained active across all four modeling cycles and reported valid target proficiency scores. After
-converting INEP sentinel codes into missing-value markers and consolidating granular binary and count flags into
-domain-level aggregates, academic calendar duration, and per-classroom equipment and accessibility proportions, the
-curated longitudinal panel comprises $112{,}873$ school-year observations across $38{,}238$ unique public schools
-characterized by $64$ predictor variables ($33$ categorical or binary indicators and $31$ numerical attributes).
+To align annual census attributes with biennial SAEB evaluation waves (2019, 2021, 2023, and 2025), only the explanatory
+features of said years were selected. Also, the 2022 School Census records were mapped as a proxy for the 2021 cycle to
+mitigate data reporting disruptions during the COVID-19 pandemic. From that data, only the formally regulated federal,
+state, and municipal public schools were retained. Also, only those that remained active across all four modeling cycles
+and reported valid target proficiency scores were considered. Then, missing values were treated and derivated features
+were created. In particular, many granular binary and count flags were consolidated into aggregates, such as per class
+ICT/pedagogical equipment and per schools accessibility infrastructure. 
+
+
+The curated longitudinal dataset comprises $112{,}873$ school-year observations across $38{,}238$ unique public schools
+characterized by $64$ predictor variables, from which $33$ were categorical or binary indicators and $31$ were numerical
+attributes. Analysis of this data shows that the SAEB evaluation distribution is heterogeneous, with geographical and
+institutional factors influencing student performance. Geographically, higher scores can be observed in the Center-South
+regions of Brazil, where averages grade is $5.4$. In the North-Northeast regions, average scores are $4.8$.
+Institutionally, the data shows that schools with more ICT equipment and pedagogical resources tend to achieve better
+performance on SAEB. In addition, the data shows a substantial difference in scores among federal (average $\approx
+6.8$), state ($\approx 5.3$), and municipal ($\approx 5.0$) public schools.
 
 \subsection{Framework}
-To bridge predictive accuracy and policy interpretability, the proposed Knowledge Discovery in Databases (KDD)
-architecture implements a modular, four-stage supervised clustering workflow: \textbf{Supervised Regression
-$\rightarrow$ Additive Explanation Projection $\rightarrow$ Explanation-Space Clustering $\rightarrow$ Surrogate Rule
-Extraction}. Rather than grouping institutions directly across heterogeneous raw census variables, the framework first
-learns how infrastructural, staffing, and institutional factors predict student proficiency, maps every school into a
-homogeneous, target-scaled attribution space, partitions schools according to shared performance drivers, and distills
-each discovered group into plain-domain decision rules. For controlled benchmarking, the architecture also provides a
-parallel unsupervised baseline mode that bypasses the regression and explanation stages to cluster standardized feature
-matrices directly under identical data splits, evaluation criteria, and rule-extraction procedures.
+To bridge predictive accuracy and policy interpretability, the proposed architecture implements a modular, four-stage
+supervised clustering workflow: \textbf{Supervised Regression $\rightarrow$ Additive Explanation Projection
+$\rightarrow$ Explanation-Space Clustering $\rightarrow$ Surrogate Rule Extraction}. Rather than grouping institutions
+directly across heterogeneous raw census variables, the framework first learns how infrastructural, staffing, and
+institutional factors predict student proficiency, maps every school into a homogeneous, target-scaled attribution
+space, partitions schools according to shared performance drivers, and distills each discovered group into plain-domain
+decision rules. For controlled benchmarking, the architecture also provides a parallel unsupervised baseline mode that
+bypasses the regression and explanation stages to cluster standardized feature matrices directly under identical data
+splits, evaluation criteria, and rule-extraction procedures.
 
 \subsubsection{Analytical Storage, Leak-Free Partitioning, and Scikit-Learn Pipelines}
 Raw annual census files and multi-sheet spreadsheets---parsed via incremental XML streaming to bound memory
