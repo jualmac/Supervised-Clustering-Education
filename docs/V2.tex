@@ -114,11 +114,11 @@ unsupervised baseline. Section~5 discusses the public policy implications and me
 findings, and Section~6 concludes the paper with directions for future work.
 
 \section{Related Works}
-\lipsum[1-5]
+\lipsum[1-3]
 
 \section{Methodology}
 \subsection{Objectives}
-\lipsum[1-5]
+\lipsum[1-2]
 
 % Also add general data exploration -> Mostly from eda.ipynb;
 \subsection{Data Sources}
@@ -167,7 +167,137 @@ curated longitudinal panel comprises $112{,}873$ school-year observations across
 characterized by $64$ predictor variables ($33$ categorical or binary indicators and $31$ numerical attributes).
 
 \subsection{Framework}
-\lipsum[1-3]
+To bridge predictive accuracy and policy interpretability, the proposed Knowledge Discovery in Databases (KDD)
+architecture implements a modular, four-stage supervised clustering workflow: \textbf{Supervised Regression
+$\rightarrow$ Additive Explanation Projection $\rightarrow$ Explanation-Space Clustering $\rightarrow$ Surrogate Rule
+Extraction}. Rather than grouping institutions directly across heterogeneous raw census variables, the framework first
+learns how infrastructural, staffing, and institutional factors predict student proficiency, maps every school into a
+homogeneous, target-scaled attribution space, partitions schools according to shared performance drivers, and distills
+each discovered group into plain-domain decision rules. For controlled benchmarking, the architecture also provides a
+parallel unsupervised baseline mode that bypasses the regression and explanation stages to cluster standardized feature
+matrices directly under identical data splits, evaluation criteria, and rule-extraction procedures.
+
+\subsubsection{Analytical Storage, Leak-Free Partitioning, and Scikit-Learn Pipelines}
+Raw annual census files and multi-sheet spreadsheets---parsed via incremental XML streaming to bound memory
+consumption---are consolidated inside an embedded, columnar DuckDB analytical database~\cite{raasveldt2019duckdb}, which
+executes cross-year schema reconciliation, longitudinal SQL joins, and cohort filtering. Because individual schools
+appear across up to four biennial assessment waves (2019, 2021, 2023, and 2025), conventional row-level random splitting
+would place records from the same institution into both training and evaluation sets, causing severe identity-based data
+leakage. The dataset is therefore partitioned through a school-grouped shuffle split allocating $80\%$ of unique
+institutions to training and $20\%$ to held-out testing, guaranteeing zero institutional overlap between partitions.
+
+From the partitioned panel, two parallel, strictly leak-free feature representations are constructed using
+scikit-learn~\cite{pedregosa2011scikit}:
+\begin{enumerate}
+    \item \textbf{Encoded Modeling Pipeline:} All preprocessing transformations prior to regression are encapsulated
+    within composite scikit-learn \texttt{Pipeline} and \texttt{ColumnTransformer} objects. Consequently, whenever the
+    workflow runs full training or internal cross-validation, imputation parameters, scaling statistics, and category
+    mappings are fitted exclusively on the active training fold and applied out-of-sample to validation or test folds.
+    Within this transformer, continuous counts and proportions undergo median imputation followed by zero-mean,
+    unit-variance standardization; optional high-cardinality geographic codes are mapped to their normalized empirical
+    training frequencies and standardized; and low-cardinality categorical and binary indicators undergo constant
+    missing-value imputation followed by one-hot encoding. An optional univariate $F$-test feature-selection step can
+    also be inserted inside the pipeline prior to regression for dimensionality ablation.
+    \item \textbf{Original-Unit Domain Matrix:} Because standardized $z$-scores and fragmented one-hot dummy columns
+    obscure real-world policy thresholds, a parallel domain-scale imputer learns training-set medians for numerical
+    attributes and training-set modes for categorical variables while retaining natural physical units (such as
+    classroom counts, calendar days, and binary availability flags). This leak-free domain matrix serves exclusively as
+    the interpretable substrate for post-clustering profiling and rule induction.
+\end{enumerate}
+
+\subsubsection{Stage 1: Supervised Regression via Gradient-Boosted Decision Trees}
+In the first modeling stage, the encoded feature pipeline feeds an Extreme Gradient Boosting (XGBoost) decision-tree
+regressor~\cite{chen2016xgboost} trained under a squared-error objective to predict continuous school-level SAEB
+proficiency. Gradient-boosted trees are well suited to tabular educational microdata because recursive tree partitions
+naturally capture non-linear saturation effects and higher-order feature interactions---for example, cases in which
+science laboratories or student computers yield measurable learning gains only when paired with reliable utilities and
+adequately qualified faculty.
+
+Model generalization is assessed through $K$-fold school-grouped cross-validation ($K=5$ by default), ensuring that all
+longitudinal observations of a school remain confined to a single fold while cloning and refitting the entire
+scikit-learn preprocessing and regression pipeline within each split. The framework further integrates optional Bayesian
+hyperparameter optimization via Optuna's Tree-structured Parzen Estimator (TPE)~\cite{akiba2019optuna} to tune tree
+depth, learning rate, ensemble size, minimum child weight, row and column subsampling ratios, and $L_1$/$L_2$
+regularization penalties by minimizing mean cross-validated Root Mean Squared Error (RMSE). Regression quality is
+benchmarked against a constant training-mean predictor across held-out RMSE, Mean and Median Absolute Error (MAE and
+MedAE), Mean Absolute Percentage Error (MAPE), coefficient of determination ($R^2$), explained variance, and Pearson
+linear correlation ($r$).
+
+\subsubsection{Stage 2: Additive Explanation Projection via TreeSHAP}
+Once the supervised pipeline is fitted, the trained regressor acts as a domain-informed lens that re-weights and aligns
+heterogeneous inputs according to their predictive impact. Using TreeSHAP~\cite{lundberg2020}, every school-year
+prediction $\hat{y}_i$ in the training and held-out sets is decomposed exactly into the expected training baseline score
+$\phi_0 = \mathbb{E}[f(X)]$ plus exact game-theoretic Shapley attributions $\phi_{ij}$ across the $M$ encoded features:
+\[
+\hat{y}_i = \phi_0 + \sum_{j=1}^{M} \phi_{ij}.
+\]
+Because one-hot encoding expands each categorical predictor $c$ into a set of mutually exclusive binary dummy columns
+$\mathcal{D}(c)$, clustering directly on split dummy attributions would artificially fragment categorical importance.
+Exploiting the local accuracy and additivity properties of Shapley values, the framework aggregates dummy attributions
+back into their parent domain attribute via coalition summation:
+\[
+\phi_{i,c} = \sum_{d \in \mathcal{D}(c)} \phi_{i,d},
+\]
+producing an $N \times P$ explanation matrix aligned one-to-one with the $P = 64$ original predictors. Every entry
+$\phi_{i,p}$ is expressed in homogeneous units of predicted SAEB proficiency points, automatically amplifying
+performance-critical structural drivers while shrinking irrelevant attributes toward zero. Numerical exactness is
+verified after aggregation by confirming that the maximum reconstruction residual $\max_i \lvert (\phi_0 +
+\sum_{p=1}^{P}\phi_{i,p}) - \hat{y}_i \rvert$ remains at floating-point zero across all splits.
+
+\subsubsection{Stage 3: Explanation-Space Clustering and PCA Visual Diagnostics}
+School archetypes are identified by partitioning the \emph{unscaled} training TreeSHAP matrix using K-Means (or
+Mini-Batch K-Means for large-scale sweeps). Crucially, the SHAP matrix is intentionally left unstandardized prior to
+clustering: preserving native attribution magnitudes ensures that Euclidean distances reflect genuine differences in
+educational impact rather than rescaling near-zero noise variables back to unit variance. When the cluster count $k$ is
+not specified a priori, the pipeline sweeps candidate values $k \in \{3, \dots, 7\}$ on the training explanations and
+selects the partition maximizing the Silhouette coefficient. Held-out test schools are subsequently assigned to their
+nearest training-set SHAP centroids without refitting to provide an unbiased test of out-of-sample cluster stability.
+
+Partitions are evaluated along three complementary axes: (i)~\emph{internal explanation-space geometry}, measured via
+Silhouette, Calinski--Harabasz, and Davies--Bouldin indices alongside within-cluster inertia; (ii)~\emph{partition
+balance}, tracked via minimum and maximum cluster shares and normalized Shannon entropy ($H / \ln k$) to detect
+degenerate outlier clusters; and (iii)~\emph{supervised target coherence} against actual proficiency scores, quantified
+through one-way Analysis of Variance (ANOVA $F$-statistic), inter-cluster mean score spread, and the proportion of total
+target variance explained solely by discrete cluster membership ($\eta^2 = \mathrm{SS}_{\text{between}} /
+\mathrm{SS}_{\text{total}}$).
+
+To support visual inspection of high-dimensional cluster geometry without altering upstream cluster assignments, a
+dedicated visualization module applies two-dimensional Principal Component Analysis (PCA). In strict adherence to the
+leak-free protocol, the PCA projection is fitted exclusively on the training SHAP matrix (or the encoded feature matrix
+in the unsupervised baseline) and used to project training schools, held-out test schools, and cluster centroids onto
+the first two principal components, recording individual and cumulative explained-variance ratios as well as top feature
+loadings. These planar projections are complemented by cluster-level SHAP driver heatmaps and profile bar charts
+contrasting mean signed attributions alongside observed proficiency distributions across archetypes.
+
+\subsubsection{Stage 4: Surrogate Rule Extraction in Original Domain Units}
+Although SHAP centroids quantify \emph{why} clusters diverge mathematically, public administrators require explicit,
+actionable eligibility criteria expressed in observable school attributes. In the final analytical stage, the framework
+formulates a one-vs-rest binary classification problem for each discovered cluster $c \in \{1, \dots, k\}$ over the
+leak-free, original-unit imputed training matrix and applies SkopeRules, an ensemble rule-induction method. Bagged
+ensembles of shallow Decision Tree and Extra-Trees classifiers (bounded to depths 2 through 4) are trained to isolate
+each cluster, and root-to-leaf paths terminating in positive-class leaves are harvested as candidate conjunctive rules.
+
+Repeated split conditions on the same variable are algebraically tightened into minimal lower and upper intervals,
+filtered by minimum training precision and recall thresholds, and semantically deduplicated via feature-set Jaccard
+similarity so that only concise, non-redundant rules remain. Every retained rule is then evaluated out-of-sample on
+held-out test schools across precision, recall, $F_1$-score, support, dataset coverage, and lift (enrichment relative to
+the cluster's base rate), verifying that the induced policy profiles generalize reliably to unseen schools.
+
+\subsubsection{Observability, Reproducibility, and Containerized Deployment}
+All pipeline stages are instrumented under a unified MLflow observability layer~\cite{zaharia2018mlflow} that records
+hyperparameters, active feature schemas, cross-validation and held-out metrics across all four stages, serialized
+scikit-learn pipelines, PCA projections, SHAP summary plots, and structured JSON and Markdown rule reports within a
+single hierarchical tracking run. To guarantee fault tolerance during long experiments, the tracking service probes
+configured HTTP MLflow servers at initialization and automatically falls back to an embedded local SQLite tracking
+database whenever a remote endpoint is unreachable.
+
+End-to-end reproducibility is enforced through declarative feature configuration files, pinned Python dependency
+lockfiles managed via \texttt{uv}, deterministic random seeding across data partitioning, tree boosting, clustering,
+PCA, and rule induction, and a multi-seed execution mode that repeats the complete workflow across $N$ independent
+random seeds to report aggregate metrics as $\text{mean} \pm \text{standard deviation}$. Finally, the entire software
+stack is containerized using Docker and orchestrated through Docker Compose across three decoupled services---an ETL and
+DuckDB ingestion container, the core KDD modeling and interpretability backend, and a standalone MLflow tracking
+server---enabling portable, environment-agnostic execution across local workstations and cloud infrastructure.
 
 \section{Experiments}
 \subsection{Set-up}
