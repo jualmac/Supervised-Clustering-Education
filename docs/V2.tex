@@ -325,7 +325,25 @@ containerized using Docker and orchestrated through Docker Compose, enabling env
 
 \section{Experiments}
 \subsection{Set-up}
-\lipsum[1-2]
+All experiments were executed inside the containerized Docker Compose environment (Python~3.13) on a Linux workstation
+equipped with a 6-core/12-thread AMD Ryzen~5~5500 processor, 32\,GB of RAM, and an NVIDIA GeForce RTX~5060 GPU (8\,GB
+VRAM), utilizing CUDA acceleration for gradient boosting and multi-threaded CPU execution for TreeSHAP, clustering, and
+rule induction. To account for variance across data partitions and stochastic initializations, both the supervised SHAP
+clustering pipeline and the unsupervised baseline were executed over $N = 5$ independent random-seed repetitions, each
+applying an $80\%/20\%$ school-grouped train/test split ($\approx 90{,}300$ training and $22{,}550$ held-out
+observations per pass). Under this configuration, the five-seed supervised run completed in approximately $26$~minutes,
+whereas the five-seed baseline run required roughly $2$~minutes.
+
+Within each supervised repetition, XGBoost hyperparameters were tuned over $25$ Optuna TPE trials minimizing 5-fold
+school-grouped cross-validated RMSE across ensemble size ($200$--$700$ trees), learning rate ($0.02$--$0.15$,
+log-uniform), maximum tree depth ($4$--$9$), minimum child weight ($2$--$20$), row and column subsampling ($0.6$--$1.0$
+and $0.5$--$1.0$), and $L_1$/$L_2$ regularization ($10^{-3}$--$10$ and $10^{-2}$--$10$, log-uniform). Following initial
+Silhouette sweeps over $k \in \{3, \dots, 7\}$, the cluster count was fixed at $k = 3$ for both the supervised and
+unsupervised runs, given a further analisys of the elbow curve and the relative little gains that any cluster count $k >
+3$ had on the quality of the data separation. Also, a full-batch K-Means of $10$ centroid initializations was used.
+Finally, SkopeRules induced cluster descriptions from bagged ensembles of $30$ trees per depth level ($d \in \{2, 3,
+4\}$, $0.8$ row and feature subsampling), retaining deduplicated rules with minimum training precision of $0.50$ and
+minimum recall of $0.05$.
 
 \subsection{Results}
 \lipsum[1-5]
