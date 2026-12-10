@@ -250,8 +250,8 @@ The framework further integrates optional Bayesian hyperparameter optimization v
 Estimator (TPE)~\cite{akiba2019optuna} to tune tree depth, learning rate, ensemble size, minimum child weight, row and
 column subsampling ratios, and $L_1$/$L_2$ regularization penalties by minimizing mean cross-validated Root Mean Squared
 Error (RMSE). Regression quality was benchmarked against a constant training-mean predictor (\texttt{DummyRegressor})
-across held-out RMSE, Mean and Median Absolute Error (MAE and MedAE), Mean Absolute Percentage Error (MAPE), coefficient
-of determination ($R^2$), explained variance, and Pearson linear correlation ($r$).
+across held-out RMSE, Mean Absolute Error (MAE), Mean Absolute Percentage Error (MAPE), and the coefficient of
+determination ($R^2$).
 
 \subsubsection{Stage 2: Additive Explanation Projection via TreeSHAP}
 Once the supervised pipeline is fitted, the trained regressor acts as a domain-informed lens that re-weights and aligns
@@ -285,12 +285,10 @@ maximizing the Silhouette coefficient. Held-out test schools were subsequently a
 SHAP centroids without refitting to provide an unbiased test of out-of-sample cluster stability.
 
 Partitions were evaluated along three complementary axes: (i)~\emph{internal explanation-space geometry}, measured via
-Silhouette, Calinski--Harabasz, and Davies--Bouldin indices alongside within-cluster inertia; (ii)~\emph{partition
-balance}, tracked via minimum and maximum cluster shares and normalized Shannon entropy ($H / \ln k$) to detect
-degenerate outlier clusters; and (iii)~\emph{supervised target coherence} against actual proficiency scores, quantified
-through one-way Analysis of Variance (ANOVA $F$-statistic), inter-cluster mean score spread, and the proportion of total
-target variance explained solely by discrete cluster membership ($\eta^2 = \mathrm{SS}_{\text{between}} /
-\mathrm{SS}_{\text{total}}$).
+the Silhouette and Davies--Bouldin indices; (ii)~\emph{partition balance}, tracked via normalized Shannon entropy ($H /
+\ln k$) to detect degenerate outlier clusters; and (iii)~\emph{supervised target coherence} against actual proficiency
+scores, quantified through inter-cluster mean score spread and the proportion of total target variance explained solely
+by discrete cluster membership ($\eta^2 = \mathrm{SS}_{\text{between}} / \mathrm{SS}_{\text{total}}$).
 
 To support visual inspection of high-dimensional cluster geometry without altering upstream cluster assignments, a
 dedicated visualization module applies two-dimensional Principal Component Analysis (PCA). The PCA projection was fitted
@@ -312,8 +310,8 @@ each cluster, and root-to-leaf paths terminating in positive-class leaves were h
 Repeated split conditions on the same variable were algebraically tightened into minimal lower and upper intervals,
 filtered by minimum training precision and recall thresholds, and semantically deduplicated via feature-set Jaccard
 similarity so that only concise, non-redundant rules remain. Every retained rule is then evaluated out-of-sample on
-held-out test schools across precision, recall, $F_1$-score, support, dataset coverage, and lift, verifying that the
-induced policy profiles generalize reliably to unseen schools.
+held-out test schools across precision, recall, and lift, verifying that the induced policy profiles generalize reliably
+to unseen schools.
 
 \subsubsection{Observability, Reproducibility, and Containerized Deployment}
 All pipeline stages were instrumented using MLflow as a observability layer that records hyperparameters, active feature
@@ -365,24 +363,10 @@ metrics across all five repetitions as $\text{mean} \pm \text{standard deviation
 \textbf{Metric} & \textbf{Baseline (Test)} & \textbf{XGBoost (Train)} & \textbf{5-Fold GroupKFold CV} & \textbf{XGBoost
 (Held-Out Test)} \\
 \midrule
-RMSE ($\downarrow$)               & $0.7516 \pm 0.0077$  & $0.4531 \pm 0.0340$ & $0.5720 \pm 0.0005$ & $\mathbf{0.5715
-\pm 0.0027}$ \\
-MSE ($\downarrow$)                & $0.5649 \pm 0.0116$  & $0.2062 \pm 0.0296$ & $0.3272 \pm 0.0006$ & $\mathbf{0.3266
-\pm 0.0031}$ \\
-MAE ($\downarrow$)                & $0.5793 \pm 0.0054$  & $0.3490 \pm 0.0265$ & $0.4381 \pm 0.0006$ & $\mathbf{0.4378
-\pm 0.0026}$ \\
-MedAE ($\downarrow$)              & $0.4709 \pm 0.0038$  & $0.2820 \pm 0.0227$ & $0.3543 \pm 0.0009$ & $\mathbf{0.3542
-\pm 0.0040}$ \\
-MAPE ($\downarrow$)               & $0.1181 \pm 0.0010$  & $0.0697 \pm 0.0053$ & $0.0875 \pm 0.0001$ & $\mathbf{0.0873
-\pm 0.0007}$ \\
-$R^2$ ($\uparrow$)                & $-0.0001 \pm 0.0001$ & $0.6360 \pm 0.0515$ & $0.4222 \pm 0.0019$ & $\mathbf{0.4216
-\pm 0.0069}$ \\
-Explained Variance ($\uparrow$)   & $0.0000 \pm 0.0000$  & $0.6360 \pm 0.0515$ & $0.4223 \pm 0.0020$ & $\mathbf{0.4217
-\pm 0.0069}$ \\
-Pearson $r$ ($\uparrow$)          & $0.0000 \pm 0.0000$  & $0.8071 \pm 0.0331$ & $0.6500 \pm 0.0015$ & $\mathbf{0.6495
-\pm 0.0055}$ \\
-Max Error ($\downarrow$)          & $4.3229 \pm 0.0777$  & $3.2562 \pm 0.3089$ & $3.8720 \pm 0.0887$ & $\mathbf{4.0510
-\pm 0.3005}$ \\
+RMSE ($\downarrow$) & $0.7516 \pm 0.0077$  & $0.4531 \pm 0.0340$ & $0.5720 \pm 0.0005$ & $\mathbf{0.5715 \pm 0.0027}$ \\
+MAE ($\downarrow$)  & $0.5793 \pm 0.0054$  & $0.3490 \pm 0.0265$ & $0.4381 \pm 0.0006$ & $\mathbf{0.4378 \pm 0.0026}$ \\
+MAPE ($\downarrow$) & $0.1181 \pm 0.0010$  & $0.0697 \pm 0.0053$ & $0.0875 \pm 0.0001$ & $\mathbf{0.0873 \pm 0.0007}$ \\
+$R^2$ ($\uparrow$)  & $-0.0001 \pm 0.0001$ & $0.6360 \pm 0.0515$ & $0.4222 \pm 0.0019$ & $\mathbf{0.4216 \pm 0.0069}$ \\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -391,8 +375,9 @@ Compared against the constant training-mean predictor, XGBoost reduces held-out 
 $0.5715 \pm 0.0027$, a $24.0\%$ reduction in error. This reduction may appear small, but it's important to note that the
 range of the target is [0, 10] and, as RMSE is in the same scale as the target, a big reduction in this metric wasn't
 expected. More importantly, XGBoost shows significant in the $R^2$ value of $0.4216 \pm 0.0069$ in the held-out data,
-which indicates that it's a good predictor. Also, a $\text{MAPE} = 8.73\% \pm 0.07\%$ ($0.0873 \pm 0.0007$), and Pearson
-$r = 0.6495 \pm 0.0055$. Because school-level standardized SAEB proficiency (\texttt{VL\_NOTA\_MEDIA}) is strongly
+which indicates that it's a good predictor, alongside a low relative error of $\text{MAPE} = 8.73\% \pm 0.07\%$ ($0.0873
+\pm 0.0007$) and $\text{MAE} = 0.4378 \pm 0.0026$. Because school-level standardized SAEB proficiency
+(\texttt{VL\_NOTA\_MEDIA}) is strongly
 confounded by unmeasured student-level socioeconomic background (such as INEP's INSE, deliberately omitted so the model
 focuses on institutional and infrastructural levers), accounting for $42.2\%$ of national variance solely from physical
 infrastructure, staffing, teacher qualification adequacy (AFD), and state context constitutes a substantial structural
@@ -415,12 +400,10 @@ exhibiting expected regression-to-the-mean attenuation in the extreme tails ($< 
 federal institutions or unobserved socioeconomic outliers reside. The residual histogram is unimodal, symmetric, and
 tightly centered at zero.
 
-In Stage~2, TreeSHAP coalition aggregation back to the $64$ parent attributes preserves exact Shapley additivity, with
-maximum reconstruction errors of $1.45 \times 10^{-5}$ on training and $1.28 \times 10^{-5}$ on test splits ($0.0000$ to
-four decimal places). Attribution mass is well distributed across institutional and infrastructural dimensions: the
-leading feature accounts for $18.44\% \pm 0.43\%$ (train) and $18.57\% \pm 0.42\%$ (test) of total $\sum_j
-\text{mean}(\lvert \phi_j \rvert)$, while the top $10$ features jointly capture $54.82\% \pm 1.39\%$ (train) and
-$55.10\% \pm 1.24\%$ (test). Globally across the five repetitions, Federal Unit (\texttt{CO\_UF}, $0.1784 \pm 0.0033$
+In Stage~2, TreeSHAP coalition aggregation back to the $64$ parent attributes preserves exact Shapley additivity
+(maximum reconstruction error $< 1.5 \times 10^{-5}$ across splits), with attribution mass distributed across multiple
+dimensions rather than dominated by a single predictor. Globally across the five repetitions, Federal Unit
+(\texttt{CO\_UF}, $0.1784 \pm 0.0033$
 points) is the single largest attribution driver, capturing macro-regional and state-level structural disparities,
 followed by actionable school-level levers: classroom-normalized audiovisual equipment
 (\texttt{PROP\_EQUIP\_AUDIOVISUAL}, $0.0585 \pm 0.0026$), classroom-normalized student computers
@@ -437,12 +420,11 @@ Partitioning the unscaled $64$-dimensional training TreeSHAP matrix with K-Means
 coherent, balanced school archetypes whose boundaries generalize without degradation when frozen training centroids are
 applied to unseen test schools (Table~\ref{tab:clustering_metrics}). Across the five repetitions, internal geometry
 remains virtually unchanged from training to held-out evaluation: the Silhouette score moves from $0.3520 \pm 0.0058$ to
-$0.3540 \pm 0.0041$, Davies--Bouldin improves slightly from $1.0534 \pm 0.0127$ to $1.0389 \pm 0.0159$, and
-Calinski--Harabasz reaches $48{,}224.65 \pm 1{,}194.32$ on training versus $12{,}495.55 \pm 399.87$ on test (scaling
-proportionally with the $4{:}1$ split ratio). Cluster shares also remain highly stable across seeds and splits, yielding
+$0.3540 \pm 0.0041$, while the Davies--Bouldin index improves slightly from $1.0534 \pm 0.0127$ to $1.0389 \pm 0.0159$.
+Cluster proportions also remain highly stable across seeds and splits, yielding
 a normalized Shannon entropy of $0.7807 \pm 0.0029$ (train) and $0.7816 \pm 0.0076$ (test), with a dominant group of
-$58.25\% \pm 0.24\%$ ($58.28\% \pm 0.82\%$ test), an intermediate group of roughly $35.3\%$, and a well-defined minority
-group of $6.37\% \pm 0.19\%$ ($6.44\% \pm 0.30\%$ test) rather than degenerate single-school outliers.
+roughly $58.3\%$, an intermediate group of $35.3\%$, and a well-defined minority group of $6.4\%$ rather than
+degenerate single-school outliers.
 
 \begin{table}[htbp]
 \centering
@@ -456,26 +438,20 @@ group of $6.37\% \pm 0.19\%$ ($6.44\% \pm 0.30\%$ test) rather than degenerate s
 \textbf{Metric} & \textbf{Training Split} & \textbf{Held-Out Test Split} \\
 \midrule
 \multicolumn{3}{l}{\textit{Internal Explanation-Space Geometry}} \\
-\quad Silhouette Score ($\uparrow$)               & $0.3520 \pm 0.0058$      & $0.3540 \pm 0.0041$ \\
-\quad Calinski--Harabasz Index ($\uparrow$)     & $48{,}224.65 \pm 1{,}194.32$ & $12{,}495.55 \pm 399.87$ \\
-\quad Davies--Bouldin Index ($\downarrow$)      & $1.0534 \pm 0.0127$      & $1.0389 \pm 0.0159$ \\
-\quad Within-Cluster Inertia / WCSS ($\downarrow$) & $3{,}830.99 \pm 98.82$ & --- \\
+\quad Silhouette Score ($\uparrow$)                        & $0.3520 \pm 0.0058$ & $0.3540 \pm 0.0041$ \\
+\quad Davies--Bouldin Index ($\downarrow$)                 & $1.0534 \pm 0.0127$ & $1.0389 \pm 0.0159$ \\
 \midrule
 \multicolumn{3}{l}{\textit{Partition Balance ($k = 3$)}} \\
 \quad Normalized Cluster Entropy ($H / \ln 3$, $\uparrow$) & $0.7807 \pm 0.0029$ & $0.7816 \pm 0.0076$ \\
-\quad Minimum Cluster Share                     & $0.0637 \pm 0.0019$      & $0.0644 \pm 0.0030$ \\
-\quad Maximum Cluster Share                     & $0.5825 \pm 0.0024$      & $0.5828 \pm 0.0082$ \\
 \midrule
 \multicolumn{3}{l}{\textit{Supervised Target Coherence (\texttt{VL\_NOTA\_MEDIA})}} \\
-\quad Target Eta-Squared ($\eta^2$, $\uparrow$) & $0.2533 \pm 0.0072$      & $0.2229 \pm 0.0044$ \\
-\quad Target Cluster Spread ($\uparrow$, points) & $1.0439 \pm 0.0272$     & $0.9558 \pm 0.0306$ \\
-\quad Target One-Way ANOVA $F$ ($\uparrow$)     & $15{,}328.50 \pm 576.87$ & $3{,}233.74 \pm 99.21$ \\
+\quad Target Eta-Squared ($\eta^2$, $\uparrow$)            & $0.2533 \pm 0.0072$ & $0.2229 \pm 0.0044$ \\
+\quad Target Cluster Spread ($\uparrow$, points)           & $1.0439 \pm 0.0272$ & $0.9558 \pm 0.0306$ \\
 \midrule
 \multicolumn{3}{l}{\textit{Surrogate Rule Fidelity (SkopeRules; $30.0 \pm 0.0$ rules across $3/3$ clusters)}} \\
-\quad Mean Rule Precision ($\uparrow$)          & $0.7617 \pm 0.0367$      & $0.7626 \pm 0.0360$ \\
-\quad Mean Rule Recall ($\uparrow$)             & $0.6657 \pm 0.0201$      & $0.6643 \pm 0.0197$ \\
-\quad Mean Rule $F_1$-Score ($\uparrow$)        & $0.6971 \pm 0.0211$      & $0.6962 \pm 0.0215$ \\
-\quad Mean Rule Lift ($\uparrow$)               & $5.4200 \pm 0.3734$      & $5.4242 \pm 0.4859$ \\
+\quad Mean Rule Precision ($\uparrow$)                     & $0.7617 \pm 0.0367$ & $0.7626 \pm 0.0360$ \\
+\quad Mean Rule Recall ($\uparrow$)                        & $0.6657 \pm 0.0201$ & $0.6643 \pm 0.0197$ \\
+\quad Mean Rule Lift ($\uparrow$)                          & $5.4200 \pm 0.3734$ & $5.4242 \pm 0.4859$ \\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -483,10 +459,9 @@ group of $6.37\% \pm 0.19\%$ ($6.44\% \pm 0.30\%$ test) rather than degenerate s
 Crucially, the discovered explanation-space partition retains strong supervised target coherence against observed SAEB
 scores. On held-out schools, discrete cluster membership alone achieves $\eta^2 = 0.2229 \pm 0.0044$ ($0.2533 \pm
 0.0072$ on training), meaning that compressing $64$ continuous and categorical features into just three cluster labels
-preserves $52.9\%$ of all out-of-sample target variance explained by the full XGBoost regressor ($0.2229 / 0.4216$).
-Across unseen schools, the three clusters separate mean proficiency by nearly a full point ($\text{Spread} = 0.9558 \pm
-0.0306$ on test; $1.0439 \pm 0.0272$ on training) with high statistical separation ($\text{ANOVA } F = 3{,}233.74 \pm
-99.21$ on test).
+preserves $52.9\%$ of all out-of-sample target variance explained by the full XGBoost regressor ($0.2229 / 0.4216$),
+separating the highest- and lowest-performing cluster means by nearly a full SAEB point ($\text{Spread} = 0.9558 \pm
+0.0306$ on test; $1.0439 \pm 0.0272$ on training).
 
 \begin{figure}[htbp]
   \centering
@@ -508,9 +483,8 @@ closely reproduce the training centroids, covariance ellipses, and cluster-level
 \subsubsection{Surrogate Rules and Discovered School Archetypes}
 In Stage~4, SkopeRules induced $30$ non-redundant conjunctive rules ($10$ per cluster across all $3/3$ clusters in every
 repetition) over the leak-free original-unit domain matrix. As reported in Table~\ref{tab:clustering_metrics}, rule
-quality generalizes cleanly from training to held-out schools with virtually zero degradation: mean precision remains
-steady ($0.7617 \rightarrow 0.7626$), as do mean recall ($0.6657 \rightarrow 0.6643$), $F_1$-score ($0.6971 \rightarrow
-0.6962$), and lift ($5.4200 \rightarrow 5.4242$).
+quality generalizes cleanly from training to held-out schools with virtually zero degradation across mean precision
+($0.7617 \rightarrow 0.7626$), recall ($0.6657 \rightarrow 0.6643$), and lift ($5.4200 \rightarrow 5.4242$).
 
 Inspecting the induced antecedents reveals that explanation-space K-Means did not merely partition Brazil into a generic
 binary rich-versus-poor split; rather, across all five random seeds (up to K-Means cluster-ID permutation), it
@@ -611,10 +585,8 @@ Stages~1--2 forces K-Means ($k = 3$) to operate directly on the $140$-dimensiona
 feature matrix. As summarized in Table~\ref{tab:ablation_baseline}, the complete supervised SHAP framework delivers a
 \textbf{$6.38\times$ gain in held-out Silhouette score} ($0.0555 \pm 0.0010 \rightarrow 0.3540 \pm 0.0041$, $+0.2985$
 absolute; $0.0571 \pm 0.0013 \rightarrow 0.3520 \pm 0.0058$ on training). Standardizing raw variables and one-hot
-dummies grants equal Euclidean weight to noisy or low-impact attributes, dispersing variance across $140$ dimensions (2D
-PCA captures only $21.13\% \pm 0.05\%$ versus $67.99\% \pm 0.84\%$ in SHAP space) and inducing severe cluster overlap
-(held-out Davies--Bouldin $3.3108 \pm 0.0124$ versus $1.0389 \pm 0.0159$, a $68.6\%$ reduction; Calinski--Harabasz
-$1{,}842.35 \pm 33.19$ versus $12{,}495.55 \pm 399.87$, a $6.78\times$ increase).
+dummies grants equal Euclidean weight to noisy or low-impact attributes across $140$ dimensions, inducing severe cluster
+overlap (held-out Davies--Bouldin $3.3108 \pm 0.0124$ versus $1.0389 \pm 0.0159$, a $68.6\%$ reduction).
 
 \begin{table}[htbp]
 \centering
@@ -626,20 +598,13 @@ $1{,}842.35 \pm 33.19$ versus $12{,}495.55 \pm 399.87$, a $6.78\times$ increase)
 \toprule
 \textbf{Metric} & \textbf{Baseline (140D)} & \textbf{Full Framework (64D SHAP)} & \textbf{Gain / Change} \\
 \midrule
-Silhouette Score ($\uparrow$)               & $0.0555 \pm 0.0010$     & $\mathbf{0.3540 \pm 0.0041}$     &
-$\mathbf{6.38\times}$ ($+0.2985$) \\
-Davies--Bouldin Index ($\downarrow$)      & $3.3108 \pm 0.0124$     & $\mathbf{1.0389 \pm 0.0159}$     & $-68.6\%$ \\
-Calinski--Harabasz Index ($\uparrow$)     & $1{,}842.35 \pm 33.19$  & $\mathbf{12{,}495.55 \pm 399.87}$ & $6.78\times$
-\\
-2D PCA Cumulative Variance ($\uparrow$)   & $0.2113 \pm 0.0005$     & $\mathbf{0.6799 \pm 0.0084}$     & $3.22\times$ \\
-Normalized Cluster Entropy ($H / \ln 3$)  & $0.9966 \pm 0.0009$     & $0.7816 \pm 0.0076$              & --- \\
-Target Eta-Squared ($\eta^2$, $\uparrow$) & $0.1211 \pm 0.0071$     & $\mathbf{0.2229 \pm 0.0044}$     & $1.84\times$
-($+84.1\%$) \\
-Target Cluster Spread ($\uparrow$, pts)   & $0.5878 \pm 0.0182$     & $\mathbf{0.9558 \pm 0.0306}$     & $1.63\times$
-($+62.6\%$) \\
-Target One-Way ANOVA $F$ ($\uparrow$)     & $1{,}555.01 \pm 102.02$ & $\mathbf{3{,}233.74 \pm 99.21}$  & $2.08\times$ \\
-SkopeRules Mean Precision ($\uparrow$)    & $0.7445 \pm 0.0078$     & $\mathbf{0.7626 \pm 0.0360}$     & $+2.4\%$ \\
-SkopeRules Mean Lift ($\uparrow$)         & $2.2623 \pm 0.0274$     & $\mathbf{5.4242 \pm 0.4859}$     & $2.40\times$ \\
+Silhouette Score ($\uparrow$)             & $0.0555 \pm 0.0010$ & $\mathbf{0.3540 \pm 0.0041}$ & $\mathbf{6.38\times}$ ($+0.2985$) \\
+Davies--Bouldin Index ($\downarrow$)      & $3.3108 \pm 0.0124$ & $\mathbf{1.0389 \pm 0.0159}$ & $-68.6\%$ \\
+Normalized Cluster Entropy ($H / \ln 3$)  & $0.9966 \pm 0.0009$ & $0.7816 \pm 0.0076$          & --- \\
+Target Eta-Squared ($\eta^2$, $\uparrow$) & $0.1211 \pm 0.0071$ & $\mathbf{0.2229 \pm 0.0044}$ & $1.84\times$ ($+84.1\%$) \\
+Target Cluster Spread ($\uparrow$, pts)   & $0.5878 \pm 0.0182$ & $\mathbf{0.9558 \pm 0.0306}$ & $1.63\times$ ($+62.6\%$) \\
+SkopeRules Mean Precision ($\uparrow$)    & $0.7445 \pm 0.0078$ & $\mathbf{0.7626 \pm 0.0360}$ & $+2.4\%$ \\
+SkopeRules Mean Lift ($\uparrow$)         & $2.2623 \pm 0.0274$ & $\mathbf{5.4242 \pm 0.4859}$ & $2.40\times$ \\
 \bottomrule
 \end{tabular}
 \end{table}
