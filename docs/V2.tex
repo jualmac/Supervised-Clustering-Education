@@ -346,7 +346,132 @@ Finally, SkopeRules induced cluster descriptions from bagged ensembles of $30$ t
 minimum recall of $0.05$.
 
 \subsection{Results}
-\lipsum[1-5]
+\subsubsection{Supervised Regression and TreeSHAP Drivers}
+Across the $N = 5$ independent school-grouped repetitions (\texttt{seeds}: \texttt{311465345}, \texttt{232782871}, \texttt{239623651}, \texttt{599687322}, and \texttt{947336742}) over the $112{,}873$ curated school-year observations ($90{,}330.2 \pm 122.3$ training and $22{,}542.8 \pm 122.3$ held-out test rows per split) and $64$ active predictors---with redundant or high-cardinality geographic identifiers (\texttt{CO\_REGIAO}, \texttt{CO\_MUNICIPIO}, and \texttt{CO\_DISTRITO}) deactivated to prevent sub-state memorization---the tuned XGBoost ensemble establishes a consistent, leak-free predictive foundation. Table~\ref{tab:regression_metrics} aggregates the regression evaluation metrics across all five repetitions as $\text{mean} \pm \text{standard deviation}$.
+
+\begin{table}[htbp]
+\centering
+\caption{Multi-Seed Regression Performance Across $N = 5$ School-Grouped Splits ($\text{mean} \pm \text{std}$)}
+\label{tab:regression_metrics}
+\renewcommand{\arraystretch}{1.2}
+\small
+\begin{tabular}{lcccc}
+\toprule
+\textbf{Metric} & \textbf{Baseline (Test)} & \textbf{XGBoost (Train)} & \textbf{5-Fold GroupKFold CV} & \textbf{XGBoost (Held-Out Test)} \\
+\midrule
+RMSE ($\downarrow$)               & $0.7516 \pm 0.0077$  & $0.4531 \pm 0.0340$ & $0.5720 \pm 0.0005$ & $\mathbf{0.5715 \pm 0.0027}$ \\
+MSE ($\downarrow$)                & $0.5649 \pm 0.0116$  & $0.2062 \pm 0.0296$ & $0.3272 \pm 0.0006$ & $\mathbf{0.3266 \pm 0.0031}$ \\
+MAE ($\downarrow$)                & $0.5793 \pm 0.0054$  & $0.3490 \pm 0.0265$ & $0.4381 \pm 0.0006$ & $\mathbf{0.4378 \pm 0.0026}$ \\
+MedAE ($\downarrow$)              & $0.4709 \pm 0.0038$  & $0.2820 \pm 0.0227$ & $0.3543 \pm 0.0009$ & $\mathbf{0.3542 \pm 0.0040}$ \\
+MAPE ($\downarrow$)               & $0.1181 \pm 0.0010$  & $0.0697 \pm 0.0053$ & $0.0875 \pm 0.0001$ & $\mathbf{0.0873 \pm 0.0007}$ \\
+$R^2$ ($\uparrow$)                & $-0.0001 \pm 0.0001$ & $0.6360 \pm 0.0515$ & $0.4222 \pm 0.0019$ & $\mathbf{0.4216 \pm 0.0069}$ \\
+Explained Variance ($\uparrow$)   & $0.0000 \pm 0.0000$  & $0.6360 \pm 0.0515$ & $0.4223 \pm 0.0020$ & $\mathbf{0.4217 \pm 0.0069}$ \\
+Pearson $r$ ($\uparrow$)          & $0.0000 \pm 0.0000$  & $0.8071 \pm 0.0331$ & $0.6500 \pm 0.0015$ & $\mathbf{0.6495 \pm 0.0055}$ \\
+Max Error ($\downarrow$)          & $4.3229 \pm 0.0777$  & $3.2562 \pm 0.3089$ & $3.8720 \pm 0.0887$ & $4.0510 \pm 0.3005$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Compared against the constant training-mean predictor, XGBoost reduces held-out test RMSE from $0.7516 \pm 0.0077$ to $0.5715 \pm 0.0027$---a $24.0\%$ reduction in error---while reaching held-out $R^2 = 0.4216 \pm 0.0069$, $\text{MAE} = 0.4378 \pm 0.0026$, $\text{MedAE} = 0.3542 \pm 0.0040$, $\text{MAPE} = 8.73\% \pm 0.07\%$ ($0.0873 \pm 0.0007$), and Pearson $r = 0.6495 \pm 0.0055$. Because school-level standardized SAEB proficiency (\texttt{VL\_NOTA\_MEDIA}) is strongly confounded by unmeasured student-level socioeconomic background (such as INEP's INSE, deliberately omitted so the model focuses on institutional and infrastructural levers), accounting for $42.2\%$ of national variance solely from physical infrastructure, staffing, teacher qualification adequacy (AFD), and state context constitutes a substantial structural signal. Moreover, five-fold school-grouped cross-validation ($\text{CV RMSE} = 0.5720 \pm 0.0005$, $\text{CV } R^2 = 0.4222 \pm 0.0019$, with mean within-seed fold dispersion of $\pm 0.0044$ for RMSE and $\pm 0.0060$ for $R^2$) aligns closely with held-out test performance despite a higher in-sample fit (training $R^2 = 0.6360 \pm 0.0515$, $\text{RMSE} = 0.4531 \pm 0.0340$), confirming that grouping by \texttt{CO\_ENTIDADE} prevents longitudinal school-identity leakage across biennial waves.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\textwidth]{predictions_vs_actual_and_residuals.png}
+  \caption{Held-out actual versus predicted \texttt{VL\_NOTA\_MEDIA} (left) and test residual distribution (right) for representative Repetition~1 (\texttt{seed = 311465345}; $R^2 = 0.420$, $\text{RMSE} = 0.570$, $\text{MAE} = 0.440$).}
+  \label{fig:regression_residuals}
+\end{figure}
+
+Figure~\ref{fig:regression_residuals} illustrates these error characteristics on held-out test schools from representative Repetition~1 (\texttt{seed = 311465345}, $R^2 = 0.4198$, $\text{RMSE} = 0.5700$, $\text{MAE} = 0.4400$). Predicted scores track the identity line closely across the central mass of public schools ($4.0$--$6.5$ SAEB points), exhibiting expected regression-to-the-mean attenuation in the extreme tails ($< 3.0$ and $> 7.5$) where selective federal institutions or unobserved socioeconomic outliers reside. The residual histogram is unimodal, symmetric, and tightly centered at zero---corroborated by near-identical $R^2$ ($0.4216$) and Explained Variance ($0.4217$)---while $\text{MedAE}$ ($0.3542$) lying substantially below $\text{MAE}$ ($0.4378$) confirms that predictions for the typical school deviate by roughly $0.35$ proficiency points.
+
+In Stage~2, TreeSHAP coalition aggregation back to the $64$ parent attributes ($63.0 \pm 0.0$ active predictors with $\text{mean}(\lvert \phi_j \rvert) > 10^{-6}$ around expected training baseline $\phi_0 = 5.1179 \pm 0.0011$) preserves exact Shapley additivity, with maximum reconstruction errors of $1.45 \times 10^{-5}$ on training and $1.28 \times 10^{-5}$ on test splits ($0.0000$ to four decimal places). Attribution mass is well distributed across institutional and infrastructural dimensions: the leading feature accounts for $18.44\% \pm 0.43\%$ (train) and $18.57\% \pm 0.42\%$ (test) of total $\sum_j \text{mean}(\lvert \phi_j \rvert)$, while the top $10$ features jointly capture $54.82\% \pm 1.39\%$ (train) and $55.10\% \pm 1.24\%$ (test). Globally across the five repetitions, Federal Unit (\texttt{CO\_UF}, $0.1784 \pm 0.0033$ points) is the single largest attribution driver, capturing macro-regional and state-level structural disparities, followed by actionable school-level levers: classroom-normalized audiovisual equipment (\texttt{PROP\_EQUIP\_AUDIOVISUAL}, $0.0585 \pm 0.0026$), classroom-normalized student computers (\texttt{PROP\_PC\_ALUNO}, $0.0568 \pm 0.0067$), proportion of climate-controlled classrooms (\texttt{PROP\_SALAS\_CLIMATIZADAS}, $0.0426 \pm 0.0008$), and youth/adult education offering (\texttt{IN\_EJA}, $0.0355 \pm 0.0020$), alongside collegial governance bodies (\texttt{QT\_ORGAOS\_COLEGIADOS}, $0.0346 \pm 0.0019$), public sewage and waste collection (\texttt{IN\_ESGOTO\_REDE\_PUBLICA}, $0.0334$; \texttt{IN\_LIXO\_SERVICO\_COLETA}, $0.0305$), administrative dependency (\texttt{TP\_DEPENDENCIA}, $0.0300$), academic calendar span (\texttt{QT\_DIAS\_LETIVOS}, $0.0292$), and top-tier teacher qualification adequacy (\texttt{AFD\_FUN\_AF\_CAT\_1}, $0.0264$).
+
+\subsubsection{Explanation-Space Clustering}
+Partitioning the unscaled $64$-dimensional training TreeSHAP matrix with K-Means ($k = 3$) produces geometrically coherent, balanced school archetypes whose boundaries generalize without degradation when frozen training centroids are applied to unseen test schools (Table~\ref{tab:clustering_metrics}). Across the five repetitions, internal geometry remains virtually unchanged from training to held-out evaluation: the Silhouette score moves from $0.3520 \pm 0.0058$ to $0.3540 \pm 0.0041$, Davies--Bouldin improves slightly from $1.0534 \pm 0.0127$ to $1.0389 \pm 0.0159$, and Calinski--Harabasz reaches $48{,}224.65 \pm 1{,}194.32$ on training versus $12{,}495.55 \pm 399.87$ on test (scaling proportionally with the $4{:}1$ split ratio). Cluster shares also remain highly stable across seeds and splits, yielding a normalized Shannon entropy of $0.7807 \pm 0.0029$ (train) and $0.7816 \pm 0.0076$ (test), with a dominant group of $58.25\% \pm 0.24\%$ ($58.28\% \pm 0.82\%$ test), an intermediate group of roughly $35.3\%$, and a well-defined minority group of $6.37\% \pm 0.19\%$ ($6.44\% \pm 0.30\%$ test) rather than degenerate single-school outliers.
+
+\begin{table}[htbp]
+\centering
+\caption{Multi-Seed Explanation-Space Clustering ($k = 3$) and SkopeRules Fidelity ($\text{mean} \pm \text{std}$, $N = 5$)}
+\label{tab:clustering_metrics}
+\renewcommand{\arraystretch}{1.2}
+\small
+\begin{tabular}{lcc}
+\toprule
+\textbf{Metric} & \textbf{Training Split} & \textbf{Held-Out Test Split} \\
+\midrule
+\multicolumn{3}{l}{\textit{Internal Explanation-Space Geometry}} \\
+\quad Silhouette Score ($\uparrow$)               & $0.3520 \pm 0.0058$      & $0.3540 \pm 0.0041$ \\
+\quad Calinski--Harabasz Index ($\uparrow$)     & $48{,}224.65 \pm 1{,}194.32$ & $12{,}495.55 \pm 399.87$ \\
+\quad Davies--Bouldin Index ($\downarrow$)      & $1.0534 \pm 0.0127$      & $1.0389 \pm 0.0159$ \\
+\quad Within-Cluster Inertia / WCSS ($\downarrow$) & $3{,}830.99 \pm 98.82$ & --- \\
+\midrule
+\multicolumn{3}{l}{\textit{Partition Balance ($k = 3$)}} \\
+\quad Normalized Cluster Entropy ($H / \ln 3$, $\uparrow$) & $0.7807 \pm 0.0029$ & $0.7816 \pm 0.0076$ \\
+\quad Minimum Cluster Share                     & $0.0637 \pm 0.0019$      & $0.0644 \pm 0.0030$ \\
+\quad Maximum Cluster Share                     & $0.5825 \pm 0.0024$      & $0.5828 \pm 0.0082$ \\
+\midrule
+\multicolumn{3}{l}{\textit{Supervised Target Coherence (\texttt{VL\_NOTA\_MEDIA})}} \\
+\quad Target Eta-Squared ($\eta^2$, $\uparrow$) & $0.2533 \pm 0.0072$      & $0.2229 \pm 0.0044$ \\
+\quad Target Cluster Spread ($\uparrow$, points) & $1.0439 \pm 0.0272$     & $0.9558 \pm 0.0306$ \\
+\quad Target One-Way ANOVA $F$ ($\uparrow$)     & $15{,}328.50 \pm 576.87$ & $3{,}233.74 \pm 99.21$ \\
+\midrule
+\multicolumn{3}{l}{\textit{Surrogate Rule Fidelity (SkopeRules; $30.0 \pm 0.0$ rules across $3/3$ clusters)}} \\
+\quad Mean Rule Precision ($\uparrow$)          & $0.7617 \pm 0.0367$      & $0.7626 \pm 0.0360$ \\
+\quad Mean Rule Recall ($\uparrow$)             & $0.6657 \pm 0.0201$      & $0.6643 \pm 0.0197$ \\
+\quad Mean Rule $F_1$-Score ($\uparrow$)        & $0.6971 \pm 0.0211$      & $0.6962 \pm 0.0215$ \\
+\quad Mean Rule Lift ($\uparrow$)               & $5.4200 \pm 0.3734$      & $5.4242 \pm 0.4859$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Crucially, the discovered explanation-space partition retains strong supervised target coherence against observed SAEB scores. On held-out schools, discrete cluster membership alone achieves $\eta^2 = 0.2229 \pm 0.0044$ ($0.2533 \pm 0.0072$ on training), meaning that compressing $64$ continuous and categorical features into just three cluster labels preserves $52.9\%$ of all out-of-sample target variance explained by the full XGBoost regressor ($0.2229 / 0.4216$). Across unseen schools, the three clusters separate mean proficiency by nearly a full point ($\text{Spread} = 0.9558 \pm 0.0306$ on test; $1.0439 \pm 0.0272$ on training) with high statistical separation ($\text{ANOVA } F = 3{,}233.74 \pm 99.21$ on test).
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\textwidth]{pca_2d_clusters.png}
+  \caption{Leak-free 2D PCA projection of the $64$-dimensional TreeSHAP space for representative Repetition~1 (\texttt{seed = 311465345}; $67.8\%$ total variance), showing training clusters (left) and held-out test assignments onto frozen training centroids (right).}
+  \label{fig:pca_clusters}
+\end{figure}
+
+To visualize cluster geometry without altering assignments, leak-free 2D PCA fitted strictly on the training TreeSHAP matrix explains $67.99\% \pm 0.84\%$ of total attribution variance across the five seeds ($\text{PC1} = 59.62\% \pm 0.74\%$, dominated by \texttt{CO\_UF}, \texttt{PROP\_PC\_ALUNO}, \texttt{PROP\_EQUIP\_AUDIOVISUAL}, and \texttt{QT\_ORGAOS\_COLEGIADOS}; $\text{PC2} = 8.37\% \pm 0.81\%$). As shown in Figure~\ref{fig:pca_clusters} for Repetition~1 ($67.8\%$ cumulative variance), clusters \texttt{C1} and \texttt{C0} separate cleanly along \texttt{PC1}, whereas \texttt{C2} detaches as a compact, isolated regime in the lower-right quadrant; held-out test projections closely reproduce the training centroids, covariance ellipses, and cluster-level mean scores.
+
+\subsubsection{Surrogate Rules and Discovered School Archetypes}
+In Stage~4, SkopeRules induced $30$ non-redundant conjunctive rules ($10$ per cluster across all $3/3$ clusters in every repetition) over the leak-free original-unit domain matrix. As reported in Table~\ref{tab:clustering_metrics}, rule quality generalizes cleanly from training to held-out schools with virtually zero degradation: mean precision remains steady ($0.7617 \rightarrow 0.7626$), as do mean recall ($0.6657 \rightarrow 0.6643$), $F_1$-score ($0.6971 \rightarrow 0.6962$), and lift ($5.4200 \rightarrow 5.4242$).
+
+Inspecting the induced antecedents reveals that explanation-space K-Means did not merely partition Brazil into a generic binary rich-versus-poor split; rather, across all five random seeds (up to K-Means cluster-ID permutation), it consistently recovered a three-way structural-geographic partition that autonomously isolated the state of \textbf{Cear\'a} as a distinct national regime. Table~\ref{tab:cluster_archetypes} summarizes the three archetypes using the cluster labels (\texttt{C0}--\texttt{C2}) of representative Repetition~1 in Figure~\ref{fig:pca_clusters}.
+
+\begin{table}[htbp]
+\centering
+\caption{Discovered School Archetypes and Defining SkopeRules Profiles (Labels Aligned to Figure~\ref{fig:pca_clusters})}
+\label{tab:cluster_archetypes}
+\renewcommand{\arraystretch}{1.3}
+\small
+\begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}p{2.3cm} >{\centering\arraybackslash}p{2.1cm} >{\raggedright\arraybackslash}p{2.9cm} X}
+\toprule
+\textbf{Archetype} & \textbf{Test Share / Mean SAEB} & \textbf{Geographic Core \& Top Rule} & \textbf{Defining Structural, Staffing \& Institutional Profile} \\
+\midrule
+\textbf{Cluster 0 (\texttt{C0})} \newline Center-South High-Capacity & $58.3\% \pm 0.8\%$ \newline $5.35 \pm 0.01$ &
+Southeast, South \& Center-West \newline (\texttt{CO\_UF > 30.24}: Test Prec $87.4\%$, Lift $1.50$) &
+Stronger ICT, infrastructure, and faculty capacity driving positive SHAP attributions: higher student PC density (\texttt{PROP\_PC\_ALUNO > 0.84}, mean $3.86$/room), audiovisual equipment ($1.11$/room), computer labs (\texttt{IN\_LABORATORIO\_INFORMATICA > 0.20}), higher Category-1 teacher adequacy (\texttt{AFD\_FUN\_AF\_CAT\_1 > 41.9\%}, mean $68.1\%$), active collegial councils ($2.11$), and public sewage ($70.2\%$). \\
+\addlinespace
+\textbf{Cluster 1 (\texttt{C1})} \newline North \& Northeast Deficits & $35.3\% \pm 0.6\%$ \newline $4.65 \pm 0.01$ &
+North \& non-Cear\'a Northeast \newline (\texttt{CO\_UF <= 30.27}: Test Prec $66.6\%$, Lift $1.87$) &
+Compounding infrastructural, governance, and sanitation deficits driving negative SHAP attributions: low student PC (\texttt{PROP\_PC\_ALUNO <= 1.01}, mean $1.49$/room) and audiovisual ($0.66$/room) availability, lack of computer labs (\texttt{IN\_LABORATORIO\_INFORMATICA <= 0.31}), fewer collegial bodies (\texttt{QT\_ORGAOS\_COLEGIADOS <= 2.50}, mean $1.32$), limited administrative equipment (\texttt{QT\_EQUIP\_ADMIN <= 4.61}), low sewage access ($37.6\%$), and lower Category-1 AFD ($53.9\%$). \\
+\addlinespace
+\textbf{Cluster 2 (\texttt{C2})} \newline Cear\'a Positive Outlier & $6.4\% \pm 0.3\%$ \newline $5.60 \pm 0.03$ &
+Cear\'a exclusively \newline (\texttt{22.5 < CO\_UF <= 23.5}: Test Prec $89.8\%$, Lift $14.43$) &
+Combines lower formal physical/AFD baselines (\texttt{AFD\_FUN\_AF\_CAT\_1 <= 66.45\%}, mean $39.1\%$; \texttt{AFD\_FUN\_AF\_CAT\_3 > 22.70\%}; public sewage $23.4\%$; $1.29$ PCs/room) with municipal network dominance (\texttt{TP\_DEPENDENCIA > 2.50}, mean $2.98$), complementary activities (\texttt{TP\_ATIVIDADE\_COMPLEMENTAR > 0.50}, $67.5\%$), and extended academic calendars (\texttt{QT\_DIAS\_LETIVOS > 318.5}, mean $321.6$ days). \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Specifically, the three regimes exhibit sharply contrasting attribution signatures and domain rules:
+\begin{itemize}
+    \item \textbf{Cluster~0 (\texttt{C0} -- Center-South High-Capacity Regime):} Encompassing $58.28\% \pm 0.82\%$ of held-out schools ($5.35 \pm 0.01$ mean SAEB across seeds), \texttt{C0} concentrates in the Southeast, South, and Center-West (\texttt{CO\_UF > 30}). In Repetition~1, the single-clause geographic rule \texttt{CO\_UF > 30.237} achieves $87.4\%$ test precision ($84.9\%$ train recall, lift $1.50$), while adding \texttt{PROP\_SALAS\_CLIMATIZADAS <= 0.845} raises test precision to $93.0\%$ (lift $1.60$). Beyond state context, domain rules highlight computer laboratory presence (\texttt{IN\_LABORATORIO\_INFORMATICA > 0.202}, test precision $72.9\%$), student PC density (\texttt{PROP\_PC\_ALUNO > 0.836}, test precision $75.8\%$, domain mean $3.86$), and Category-1 teacher adequacy (\texttt{AFD\_FUN\_AF\_CAT\_1 > 41.93\%} paired with computer labs, test precision $76.9\%$), all exerting positive SHAP shifts.
+    \item \textbf{Cluster~1 (\texttt{C1} -- North \& Northeast Structural-Deficit Regime):} Capturing $35.29\% \pm 0.60\%$ of held-out schools with the lowest proficiency nationwide ($4.65 \pm 0.01$ mean SAEB), \texttt{C1} groups North and non-Ceará Northeast schools (\texttt{CO\_UF <= 30.268}, test precision $66.6\%$, train recall $81.8\%$, lift $1.87$). Crucially, its rules pair regional location with actionable institutional and physical bottlenecks: low collegial governance (\texttt{CO\_UF <= 29.168 AND QT\_ORGAOS\_COLEGIADOS <= 2.499}, test precision $68.1\%$, lift $1.92$), absence of computer labs (\texttt{IN\_LABORATORIO\_INFORMATICA <= 0.307 AND QT\_ORGAOS\_COLEGIADOS <= 2.040}, test precision $58.8\%$), limited administrative equipment (\texttt{QT\_EQUIP\_ADMIN <= 4.611 AND QT\_ORGAOS\_COLEGIADOS <= 1.951}, test precision $59.5\%$), and scarce student computers (\texttt{PROP\_PC\_ALUNO <= 1.011}), alongside negative SHAP contributions from \texttt{CO\_UF} ($-0.245$), \texttt{PROP\_PC\_ALUNO} ($-0.035$), \texttt{PROP\_EQUIP\_AUDIOVISUAL} ($-0.028$), and \texttt{QT\_ORGAOS\_COLEGIADOS} ($-0.026$).
+    \item \textbf{Cluster~2 (\texttt{C2} -- Cear\'a Positive-Outlier Regime):} Representing $6.44\% \pm 0.30\%$ of held-out schools, \texttt{C2} isolates schools in Cear\'a (\texttt{CO\_UF == 23}) via the rule \texttt{CO\_UF > 22.500 AND CO\_UF <= 23.500}, achieving $89.8\%$ test precision ($94.3\%$ train recall, \textbf{$14.43$ test lift}) in Repetition~1 and up to $92.4\%$ test precision ($14.72$ lift) across repetitions. Remarkably, high-purity compound rules ($98.5\%$ test precision, \textbf{$15.82$ test lift}) combine \texttt{CO\_UF == 23} with \emph{lower} formal infrastructure and Category-1 teacher adequacy baselines (\texttt{AFD\_FUN\_AF\_CAT\_1 <= 66.450}, domain mean $40.5\%$ test; \texttt{IN\_ESGOTO\_REDE\_PUBLICA <= 0.500}, $24.5\%$ test coverage; higher \texttt{AFD\_FUN\_AF\_CAT\_3 > 22.700}), while non-UF rules point to municipal governance (\texttt{TP\_DEPENDENCIA > 2.500}, mean $2.98$), complementary educational activities (\texttt{TP\_ATIVIDADE\_COMPLEMENTAR > 0.500}, $67.0\%$ test), and extended academic calendars (\texttt{QT\_DIAS\_LETIVOS > 318.500}, mean $321.2$ days; test lift $7.99$).
+\end{itemize}
+
+The autonomous isolation of Cluster~2 offers a compelling KDD validation of supervised explanation-space clustering. Despite physical infrastructure, public sewage access, and Category-1 formal teacher-adequacy indicators at or below the North and Northeast deficit regime (\texttt{C1}), \texttt{C2} attains the \emph{highest} average SAEB proficiency nationwide ($5.60 \pm 0.03$ on held-out test schools), outperforming regional peers in \texttt{C1} by nearly one full point and exceeding even the better-resourced Center-South cluster (\texttt{C0}, $5.35$). Because Cear\'a's learning outcomes diverge sharply from what its macro-region and raw physical inputs alone would predict, TreeSHAP assigns \texttt{CO\_UF == 23} ($+0.513$ test SHAP points) together with municipal administration ($+0.025$), calendar duration ($+0.016$), and complementary activities ($+0.012$) a distinctive positive attribution signature, pulling Cear\'a out of \texttt{C1} without explicit regional encoding. At the same time, retaining \texttt{CO\_UF} in the clustering matrix highlights an analytical trade-off: while it faithfully surfaces macro-structural and state-policy regimes such as the Cear\'a anomaly, sub-segmenting schools solely by actionable infrastructural deficits requires ablating geographic identifiers, which we examine next.
 
 \subsection{Ablation Study}
 \lipsum[1-3]
