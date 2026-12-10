@@ -114,12 +114,38 @@ unsupervised baseline. Section~5 discusses the public policy implications and me
 findings, and Section~6 concludes the paper with directions for future work.
 
 \section{Related Works}
-\lipsum[1-3]
+The search for patterns and extraction of information in the educational domain has been a fertile ground for research
+in data mining and machine learning. The data from the INEP, in particular, have been widely used thought the years,
+with many focus on the IDEB/SAEB evaluation as a key performance indicator.
+
+For instance, Maia et. al~(2021)~\cite{maia_2021} compares multiple machine learning models, such as Linear Regression,
+Lasso, Ridge, Elastic Net, and Gradient Boosting Machine (GBM) on school census and socioeconomic data. Their fidings
+show that the GBM performs best and ranks variable importance by cycle and region. In another study, Tertulino and
+Alencar~(2026)~\cite{tertulino_2025} integrate student socioeconomic characteristics, teacher professional profiles,
+school indicators, and principal management profiles to classify 9th-grade and high school students as above or below
+average on composite SAEB Portuguese and Mathematics proficiency scores. Using a Random Forest model (90.2\% accuracy,
+0.967 AUC) paired with SHAP, they show that systemic school context, most notably the school's average socioeconomic
+level, outweighs isolated individual traits in explaining performance; however, their framework stops at student-level
+binary classification and global feature ranking rather than clustering schools into actionable intervention profiles.
+Building on these studies, XGBoost~\cite{chen2016xgboost} was selected for its ability to handle large tabular datasets
+and its proven performance on INEP data, as the objective of this work is not to benchmark predictive models, but to
+focus on explainability.
+
+With regard to explainability in clustering, multiple works have focused on making cluster partitions more interpretable
+by operating directly on SHAP values. For instance, Sakuragi et al.~(2024)~\cite{sakuragi2024} trained a LightGBM model
+to predict acute kidney injury in cancer patients and applied hierarchical clustering directly to individual SHAP value
+patterns, uncovering four clinically interpretable subgroups with significant prognostic differences ($p = 0.010$).
+Notably, when the authors clustered the same cohort using raw feature values instead, the resulting groups failed to
+reflect the underlying clinical causes of the condition. Extending SHAP-based clustering to regression problems, Clement
+et al.~(2024)~\cite{clement_2024} introduced the SHAP Clustering-based Adaptive Learning (SCAL) framework for building
+energy consumption prediction, combining XGBoost, SHAP attribution, UMAP dimensionality reduction, DBSCAN clustering,
+and SkopeRules for cluster rule extraction. Beyond isolating interpretable behavioral subgroups and detecting dataset
+errors in explanation space, their approach leveraged clustering quality metrics to iteratively adapt model
+hyperparameters and improve generalization under data distribution shifts. Because of said studies, this work has used
+an adaptad version of Clustering in SHAP values, aiming for better interpretability of the resulting clusters.
+
 
 \section{Methodology}
-\subsection{Objectives}
-\lipsum[1-2]
-
 \subsection{Data Sources}
 This study integrates three official open-data repositories maintained by the National Institute for Educational Studies
 and Research Anísio Teixeira (INEP), summarized in Table~\ref{tab:data_sources}. All raw files were ingested into a
@@ -308,7 +334,7 @@ containerized using Docker and orchestrated through Docker Compose, enabling env
 \lipsum[1-3]
 
 \section{Validity}
-\lipsum[1-3]
+\lipsum[1-2]
 
 % Don't forget to put a link to the project on GitHub;
 \section{Final Considerations and Further Works}
