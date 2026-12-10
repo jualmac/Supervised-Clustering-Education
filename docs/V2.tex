@@ -7,6 +7,7 @@
 \usepackage[utf8]{inputenc} % allow utf-8 input
 \usepackage[T1]{fontenc}    % use 8-bit T1 fonts
 \usepackage{hyperref}       % hyperlinks
+\usepackage[brazilian,hyperpageref]{backref} % back references
 \usepackage{url}            % simple URL typesetting
 \usepackage{booktabs}       % professional-quality tables
 \usepackage{amsfonts}       % blackboard math symbols
@@ -112,118 +113,78 @@ methodology. Section~4 presents the experimental setup, quantitative results, an
 unsupervised baseline. Section~5 discusses the public policy implications and methodological limitations of the
 findings, and Section~6 concludes the paper with directions for future work.
 
-\section{Objectives}
-% In order to help the creation of a \textit{PPA} in a effective manner, this work proposes the creation of a composite
-% metric for education evaluation based on public data, for these purposes, this metric will be called Indicator of
-% School Trajectory (IST). The objective of this metric is to evaluate the entire academic trajectory of a student on
-% the public education system, focusing on five distinct dimensions: access, retention, inclusion, protection, and
-% completion.
+\section{Related Works}
+\lipsum[1-5]
 
-% First, access measures system coverage by contrasting local school-age populations against actual enrollment rates,
-% while tracking the distribution of physical and human resources, such as teacher-to-student ratios and unallocated
-% scholarship budgets. Retention then assesses student persistence across individual grades and full academic cycles,
-% explicitly distinguishing between minor dropouts and adult course cancellations. Inclusion evaluates the
-% representation and integration of sensitive demographic groups, including racial minorities and students with
-% disabilities, within the public school system. Protection quantifies student access to financial aid and social
-% support programs, being effectively a measure of state programs reach and efficiency. Finally, completion evaluates
-% overall cohort efficiency by measuring the proportion of enrolled students who successfully graduate. By synthesizing
-% these five axes into a single evaluative tool, this work aims to provide a data-driven foundation for optimizing
-% budgetary distribution within the \textit{PPA}.
+\section{Methodology}
+\subsection{Objectives}
+\lipsum[1-5]
 
-
+% Also add general data exploration -> Mostly from eda.ipynb;
 \subsection{Data Sources}
-% In order to develop a composite metric, it's first necessary to start by collecting the information regarding these
-% five dimensions. For this, this work will use as reference the Rio Grande do Sul Education Indicators Dashboard from
-% the Center for Evidence-Based Education (CEBE) of the Rio Grande do Sul State Department of Education \cite{cebe}.
-% This dashboard served as starting point to understand the different data sources available that are already being used
-% by the government as a reference in knowledge extraction. Therefore, this work also aims to link the aforementioned
-% dimensions with their respective administrative and institutional data sources, as detailed in
-% Table~\ref{tab:educational_dimensions}.
+This study integrates three official open-data repositories maintained by the National Institute for Educational Studies
+and Research Anísio Teixeira (INEP), summarized in Table~\ref{tab:data_sources}. All raw files are ingested into an
+analytical DuckDB database, audited for cross-year schema drift, and linked longitudinally at the school-year level via
+the unique institutional identifier (\texttt{CO\_ENTIDADE}) and reference year (\texttt{NU\_ANO\_CENSO}). Explanatory
+attributes are drawn from the Basic Education School Census (\textit{Censo Escolar da Educação Básica})~\cite{censo} and
+the Teacher Qualification Adequacy indicator (\textit{Adequação da Formação Docente} -- AFD)~\cite{afd}, capturing
+physical infrastructure, basic utilities, accessibility, pedagogical and ICT equipment, staffing, governance, and the
+distribution of lower secondary teaching assignments across INEP's five qualification tiers. School-level academic
+outcomes are obtained from the Basic Education Assessment System and Development Index (SAEB/IDEB) release for lower
+secondary education (\textit{Anos Finais}, grades 6--9)~\cite{ideb}; the mean standardized proficiency score across
+Mathematics and Portuguese (\texttt{VL\_NOTA\_MEDIA}) serves as the continuous regression target, whereas concurrent
+SAEB sub-scores, pass-rate yield metrics, and composite IDEB values are excluded from the predictor set to prevent
+target leakage.
 
-% \begin{table}[htbp] \centering \caption{Operational Dimensions and Corresponding Data Sources}
-% \label{tab:educational_dimensions} \renewcommand{\arraystretch}{1.4} % Adds comfortable vertical spacing between rows
-% \begin{tabularx}{\textwidth}{l p{4cm} X} \toprule \textbf{Dimension} & \textbf{Operational Focus} & \textbf{Data
-% Source} \\ \midrule \textbf{Access}     & Access and Enrollments & INEP -- Censo Escolar (Microdados) \cite{censo} \\
-% \addlinespace \textbf{Retention}  & Flow and Yield & INEP -- Indicadores Educacionais (Taxas de Rendimento)
-% \cite{rend} \\
-% \addlinespace \textbf{Inclusion}  & Socioeconomic Context & INEP -- Nível Socioeconômico (INSE) \cite{econ} \\
-% \addlinespace \textbf{Protection} & Enrollment Information System & SEDUC-UF -- Sistema de Informações* \\
-% \addlinespace \textbf{Completion} & Flow and Yield & INEP -- Indicadores Educacionais (Taxas de Rendimento)
-% \cite{rend} \\ \bottomrule \end{tabularx} \end{table}
+\begin{table}[htbp]
+\centering
+\caption{INEP Open-Data Repositories Integrated into the Longitudinal Dataset}
+\label{tab:data_sources}
+\renewcommand{\arraystretch}{1.35}
+\begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}p{4.0cm} >{\raggedright\arraybackslash}p{3.2cm} X}
+\toprule
+\textbf{Repository} & \textbf{Coverage \& Volume} & \textbf{Extracted Scope and Role} \\
+\midrule
+\textbf{School Census} (\textit{Censo Escolar})~\cite{censo} & 2015--2025 \newline ($2{,}102{,}721$ records) &
+Administrative context, physical facilities, utilities, accessibility, ICT/pedagogical equipment, staffing, and
+collegial governance (explanatory features). \\ \addlinespace \textbf{Teacher Qualification} (\textit{AFD})~\cite{afd} &
+2019--2025 \newline ($1{,}232{,}936$ records) & Percentage of lower secondary classes taught by faculty in qualification
+Categories~1--5 (explanatory features). \\
+\addlinespace
+\textbf{SAEB / IDEB} (\textit{Anos Finais})~\cite{ideb} & Biennial, up to 2025 \newline ($528{,}055$ records) &
+Standardized Mathematics and Portuguese mean proficiency (\texttt{VL\_NOTA\_MEDIA}, continuous target variable). \\
+\bottomrule
+\end{tabularx}
+\end{table}
 
-% Most of the dataset is sourced from the National Institute for Educational Studies and Research (INEP), a federal
-% agency under Brazil's Ministry of Education (MEC) that conducts national evaluations and generates official
-% educational statistics. In contrast, the Protection dimension is unique, as it relies on state-level administrative
-% records from each of Brazil's Federal Units (UFs). Thus, while the remaining dimensions draw from a centralized
-% national database, evaluating the reach of social protection programs requires integrating decentralized data provided
-% directly by state governments. Furthermore, the evaluation spans a temporal range from 2010 to 2025, covering all
-% municipalities across Brazil.
+To align annual census attributes with biennial SAEB evaluation waves (2019, 2021, 2023, and 2025), 2022 School Census
+records are mapped as a structural proxy for the 2021 cycle to mitigate severe reporting disruptions during the COVID-19
+pandemic. Cohort selection retains formally regulated federal, state, and municipal public schools offering regular
+education that remained active across all four modeling cycles and reported valid target proficiency scores. After
+converting INEP sentinel codes into missing-value markers and consolidating granular binary and count flags into
+domain-level aggregates, academic calendar duration, and per-classroom equipment and accessibility proportions, the
+curated longitudinal panel comprises $112{,}873$ school-year observations across $38{,}238$ unique public schools
+characterized by $64$ predictor variables ($33$ categorical or binary indicators and $31$ numerical attributes).
 
-\section{Methods}
-% Given the need for a metric capable of evidencing school trajectories across the dimensions of access, retention,
-% inclusion, protection, and completion, this study introduces the Indicator of School Trajectory (IST): a composite
-% indicator \cite{oecd2008handbook} that structures the evidence base used in public planning processes and that
-% articulates with the specificities of the instruments that constitute this process, with particular emphasis on the
-% Multiyear Plan (\textit{PPA}). Each dimension $X_i$ is first transformed into a standardized scale $X_i^* \in [0, 1]$
-% using a Min-Max normalization:
-% \[
-% X_i^* = \frac{X_i - X_{i,\min}}{X_{i,\max} - X_{i,\min}}
-% \]
-% where $X_{i,\min}$ and $X_{i,\max}$ represent the empirical bounds observed across the target administrative units.
+\subsection{Framework}
+\lipsum[1-3]
 
-% To reflect theoretical and strategic priorities in public education equity, the dimensions are aggregated via a
-% weighted arithmetic mean with total weights $\sum_{i=1}^{5} w_i = 9$. Specifically, \textit{Inclusion} receives the
-% highest weighting ($w_3 = 3$, representing $33.3\%$ of the composite score) to emphasize equity for marginalized
-% groups. \textit{Retention} ($w_2 = 2$, $22.2\%$) and \textit{Protection} ($w_4 = 2$, $22.2\%$) address educational
-% persistence and socio-economic support, while \textit{Access} ($w_1 = 1$, $11.1\%$) and \textit{Completion} ($w_5 =
-% 1$, $11.1\%$) account for system coverage and graduation output. The composite score is computed as:
-% \[
-% IST = \frac{\sum_{i=1}^{5} w_{i} X_{i}^*}{\sum_{i=1}^{5} w_{i}} = \frac{X_1^* + 2X_2^* + 3X_3^* + 2X_4^* + X_5^*}{9}
-% \]
+\section{Experiments}
+\subsection{Set-up}
+\lipsum[1-2]
 
-% For intuitive interpretation in public policy monitoring, the resulting index is scaled to a percentage $IST_{100} =
-% 100 \times IST$ and mapped to a five-tier performance classification: 
+\subsection{Results}
+\lipsum[1-5]
 
-% \begin{table}[htbp] \centering \caption{Classification Tiers for the Student Trajectory Indicator ($IST_{100}$)}
-% \label{tab:ist_classification} \begin{tabular}{lc} \toprule \textbf{Range} & \textbf{Classification} \\ \midrule $0
-% \text{--} 20$   & Very Low  \\
-% $20 \text{--} 40$  & Low       \\
-% $40 \text{--} 60$  & Moderate  \\
-% $60 \text{--} 80$  & High      \\
-% $80 \text{--} 100$ & Very High \\
-% \bottomrule \end{tabular} \end{table}
+\subsection{Ablation Study}
+\lipsum[1-3]
 
-% The \textit{IST} is computed at the municipal level, enabling the construction of a time series capable of tracking
-% the evolution of school trajectories over time within each municipality. This municipal-level disaggregation supports
-% not only cross-territorial comparisons but also the detection of trends, stagnation, or regression in educational
-% trajectories, thereby providing direct input to the monitoring of \textit{PPA} targets at the local scale.
-% Furthermore, the indicator is evaluated against the desirable properties of a well-formed indicator validity,
-% reliability, sensitivity, specificity, measurability, comparability, and interpretability
-% \cite{jannuzzi2005indicadores} ensuring methodological robustness and technical legitimacy for its use within the
-% public planning cycle.
+\section{Validity}
+\lipsum[1-3]
 
-\section{Planning}
-% To execute the proposed methodology and evaluate the Student Trajectory Indicator (\textit{IST}) across Brazilian
-% municipalities, the project workflow will follow a structured sequence of operational phases. The process will begin
-% with the extraction of nationwide public data from INEP spanning the 2010--2025 period. These raw datasets will then
-% be ingested into an database engine, such as DuckDB, to establish a computational pipeline for large-scale data
-% processing. Following database integration, specific indicator variables will be mapped to their corresponding
-% structural dimensions, enabling the fine-tuning and empirical validation of the \textit{IST} weighting scheme.
-% Subsequently, a spatio-temporal analysis will be conducted to track the evolution and geographic distribution of
-% municipal-level scores across Brazil over the fifteen-year period. Finally, statistical and econometric modeling will
-% be applied to identify the primary structural and administrative drivers that positively or negatively influence
-% student trajectories.
-
-
-\section{Expected Results}
-% Computing the Student Trajectory Indicator (\textit{IST}) across all Brazilian municipalities from 2010 to 2025 will
-% produce a high-resolution dataset detailing local educational performance. By consolidating complex administrative
-% data into a unified five-tier scale, the \textit{IST} directly exposes structural bottleneck, such as retention drops
-% or social protection gaps, that macro-aggregates obscure.
-
-% These findings will directly enhance the formulation and monitoring of the Multi-Year Plan (\textit{PPA}). By linking
-% quantitative targets to empirical trajectory trends, public managers can optimize budgetary allocation, establish
-% realistic medium-term goals, and adapt local policy interventions to verified regional demands.
+% Don't forget to put a link to the project on GitHub;
+\section{Final Considerations and Further Works}
+\lipsum[1-3]
 
 %Bibliography
 \bibliographystyle{unsrturl}
