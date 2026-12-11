@@ -589,11 +589,28 @@ out-of-sample SAEB variance ($\eta^2$), widens inter-cluster score separation by
 higher SkopeRules lift.
 
 \section{Validity}
-\lipsum[1-2]
+While the proposed pipeline provides reproducible, leak-free school profiling, four main threats to validity and
+unexplored dimensions bound the interpretation of these findings:
+\begin{itemize}
+    \item \textbf{Omitted Socioeconomic and Contextual Data:} Excluding student socioeconomic level (e.g., INEP's INSE),
+    municipal fiscal capacity, and principal management datasets leaves over half of SAEB variance unexplained ($R^2 =
+    0.42$) and risks attributing unmeasured socioeconomic disparities to correlated physical infrastructure.
+    \item \textbf{Geographic Dominance and Limited Regionalization:} Retaining \texttt{CO\_UF} in the clustering space
+    causes state-level effects to dominate Euclidean distances, obscuring finer intra-state and municipal disparities;
+    sub-regional modeling or clustering after excluding \texttt{CO\_UF} was not explored.
+    \item \textbf{Associational Rather Than Causal Evidence:} Both TreeSHAP attributions and SkopeRules capture
+    predictive correlations rather than causal effects; consequently, funding isolated infrastructural bottlenecks
+    flagged by the rules does not guarantee proportional learning gains without complementary pedagogical policies.
+    \item \textbf{Cohort Selection, Proxy Alignment, and Clustering Bias:} Restricting the panel to schools active across
+    all four waves introduces survivorship bias, using 2022 census data as a 2021 proxy may smooth pandemic-era
+    disruptions, and relying solely on K-Means ($k = 3$) over a single regressor (XGBoost) assumes spherical cluster
+    geometry in explanation space.
+\end{itemize}
 
-% Don't forget to put a link to the project on GitHub;
 \section{Final Considerations and Further Works}
 \lipsum[1-3]
+
+The code for this project is open source and is freely available in GitHub~\cite{jualmac_2026}
 
 %Bibliography
 \bibliographystyle{unsrturl}
