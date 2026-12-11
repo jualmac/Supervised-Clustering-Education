@@ -49,17 +49,23 @@ schools}}
 
 
 \begin{abstract}
-% The Brazilian Constitution mandates the Multi-Year Plan (\textit{PPA}) to structure medium-term public expenditure,
-% requiring evidence-based mechanisms to align fiscal allocation with educational needs. This work introduces the
-% Indicator of School Trajectory (\textit{IST}), a composite metric designed to evaluate public education performance
-% across five dimensions: Access, Retention, Inclusion, Protection, and Completion. Combining federal statistics from
-% INEP with state administrative records, the \textit{IST} standardizes multi-source data for all Brazilian
-% municipalities from 2010 to 2025. The index aggregates these dimensions through a weighted arithmetic mean
-% prioritizing equity and persistence, mapping municipal scores onto a five-tier performance scale. The resulting
-% municipal diagnosis provides an empirical basis to guide resource allocation, monitor targets, and inform policy
-% within the \textit{PPA} cycle.
+Effective public education budgeting under Brazil's Multi-Year Plan (\textit{PPA}) requires evidence-based diagnostics
+linking infrastructural and institutional resources to learning outcomes. However, national educational microdata are
+high-dimensional, heterogeneous, and prone to longitudinal leakage, while unsupervised clustering weights all attributes
+equally regardless of their impact on achievement. This work proposes a leak-free Knowledge Discovery in Databases (KDD)
+pipeline centered on \textit{supervised SHAP clustering} to profile Brazilian public lower-secondary schools across
+$112{,}873$ school-year observations ($38{,}238$ institutions) integrated from INEP's School Census, Teacher
+Qualification Adequacy (AFD), and SAEB datasets (2019--2025). The framework trains a school-grouped XGBoost regressor
+over $64$ predictors, maps predictions into a target-scaled attribution space via exact TreeSHAP coalition aggregation,
+partitions schools with K-Means ($k = 3$), and distills clusters into domain rules via SkopeRules.
 
-\lipsum[1-2]
+Evaluated across five independent school-grouped repetitions, the regressor reduces held-out RMSE by $24.0\%$ over a
+mean-prediction baseline ($R^2 = 0.422$, $\text{MAPE} = 8.7\%$). Clustering in unscaled TreeSHAP space delivers a
+$6.38\times$ gain in held-out Silhouette separation ($0.354$ versus $0.056$) and $84.1\%$ higher explained target
+variance ($\eta^2 = 0.223$ versus $0.121$) relative to an unsupervised K-Means baseline on standardized features. The
+extracted rules generalize cleanly to unseen schools ($76.3\%$ precision, $5.42\times$ lift), capturing Brazil's
+macro-regional infrastructural divide while autonomously isolating Cear\'a as a high-performing outlier regime to guide
+targeted public investment.
 \end{abstract}
 
 % keywords can be removed
