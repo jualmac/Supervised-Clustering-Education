@@ -7,7 +7,7 @@
 \usepackage[utf8]{inputenc} % allow utf-8 input
 \usepackage[T1]{fontenc}    % use 8-bit T1 fonts
 \usepackage{hyperref}       % hyperlinks
-\usepackage[brazilian,hyperpageref]{backref} % back references
+\usepackage[english,hyperpageref]{backref} % back references
 \usepackage{url}            % simple URL typesetting
 \usepackage{booktabs}       % professional-quality tables
 \usepackage{amsfonts}       % blackboard math symbols
@@ -75,17 +75,17 @@ targeted public investment.
 \section{Introduction}
 Effective public budgeting in education depends on evidence-based mechanisms capable of linking fiscal investments to
 measurable learning outcomes. In Brazil, Article~165 of the 1988 Federal Constitution~\cite{const} mandates the creation
-of Multi-Year Plans (\textit{Plano Plurianual} -- \textit{PPA}), a four-year legislative instrument that establishes
+of Multi-Year Plans (\textit{Plano Plurianual}, \textit{PPA}), a four-year legislative instrument that establishes
 federal priorities, capital expenditures, and continuous programs, directly informing the annual budget guidelines.
 
-In order to support the resource allocation in basic education, this work aims to develop a data-driven approach to
-leverage large-scale national repositories maintained by the National Institute for Educational Studies and Research
-Anísio Teixeira (INEP), in particular the yealy School Census and the Basic Education Assessment System (SAEB/IDEB), to
-move beyond aggregate monitoring toward concrete, school-level diagnostics.
+In order to support resource allocation in basic education, this work aims to develop a data-driven approach to leverage
+large-scale national repositories maintained by the National Institute for Educational Studies and Research Anísio
+Teixeira (INEP), in particular the yearly School Census and the Basic Education Assessment System (SAEB/IDEB), to move
+beyond aggregate monitoring toward concrete, school-level diagnostics.
 
 Extracting actionable policy profiles from these multi-year educational microdata, however, constitutes a challenging
 knowledge extraction problem. The raw feature space is high-dimensional, sparse, and heterogeneous, combining binary
-infrastructure indicators, discrete equipment counts, staffing metrics, faculty members qualifications and contextual
+infrastructure indicators, discrete equipment counts, staffing metrics, faculty qualifications, and contextual
 attributes measured on incompatible scales. Furthermore, school-level academic performance is inherently noisy and
 strongly confounded by unmeasured socioeconomic factors, while repeated observations of the same schools across census
 years introduce a high risk of identity-based data leakage if validation splits are not strictly grouped at the school
@@ -116,18 +116,18 @@ allocation under instruments such as the \textit{PPA}.
 The remainder of this paper is organized as follows. Section~2 reviews related work on educational data mining and
 SHAP-based supervised clustering. Section~3 details the INEP datasets, preprocessing workflow, and the proposed KDD
 methodology. Section~4 presents the experimental setup, quantitative results, and the comparative evaluation against the
-unsupervised baseline. Section~5 discusses the public policy implications and methodological limitations of the
-findings, and Section~6 concludes the paper with directions for future work.
+unsupervised baseline. Section~5 discusses the public policy implications, methodological and techinical limitations of
+the findings, and Section~6 concludes the paper with directions for future work.
 
 \section{Related Works}
 The search for patterns and extraction of information in the educational domain has been a fertile ground for research
-in data mining and machine learning. The data from the INEP, in particular, have been widely used thought the years,
-with many focus on the IDEB/SAEB evaluation as a key performance indicator.
+in data mining and machine learning. The data from the INEP, in particular, have been widely used throughout the years,
+with many studies focusing on the IDEB/SAEB evaluation as a key performance indicator.
 
-For instance, Maia et. al~(2021)~\cite{maia_2021} compares multiple machine learning models, such as Linear Regression,
-Lasso, Ridge, Elastic Net, and Gradient Boosting Machine (GBM) on school census and socioeconomic data. Their fidings
+For instance, Maia et al.~(2021)~\cite{maia_2021} compare multiple machine learning models, such as Linear Regression,
+Lasso, Ridge, Elastic Net, and Gradient Boosting Machine (GBM) on school census and socioeconomic data. Their findings
 show that the GBM performs best and ranks variable importance by cycle and region. In another study, Tertulino and
-Alencar~(2026)~\cite{tertulino_2025} integrate student socioeconomic characteristics, teacher professional profiles,
+Alencar~(2025)~\cite{tertulino_2025} integrate student socioeconomic characteristics, teacher professional profiles,
 school indicators, and principal management profiles to classify 9th-grade and high school students as above or below
 average on composite SAEB Portuguese and Mathematics proficiency scores. Using a Random Forest model (90.2\% accuracy,
 0.967 AUC) paired with SHAP, they show that systemic school context, most notably the school's average socioeconomic
@@ -147,8 +147,8 @@ et al.~(2024)~\cite{clement_2024} introduced the SHAP Clustering-based Adaptive 
 energy consumption prediction, combining XGBoost, SHAP attribution, UMAP dimensionality reduction, DBSCAN clustering,
 and SkopeRules for cluster rule extraction. Beyond isolating interpretable behavioral subgroups and detecting dataset
 errors in explanation space, their approach leveraged clustering quality metrics to iteratively adapt model
-hyperparameters and improve generalization under data distribution shifts. Because of said studies, this work has used
-an adaptad version of Clustering in SHAP values, aiming for better interpretability of the resulting clusters.
+hyperparameters and improve generalization under data distribution shifts. Motivated by these studies, this work uses an
+adapted version of clustering on SHAP values, aiming for better interpretability of the resulting clusters.
 
 
 \section{Methodology}
@@ -159,7 +159,7 @@ DuckDB database, where they were audited for differences in column names across 
 longitudinally at the school-year level using the unique institutional identifier (\texttt{CO\_ENTIDADE}) and reference
 year (\texttt{NU\_ANO\_CENSO}). Explanatory attributes were drawn from the Basic Education School Census (\textit{Censo
 Escolar da Educação Básica})~\cite{censo} and the Teacher Qualification Adequacy indicator (\textit{Adequação da
-Formação Docente} -- AFD)~\cite{afd}, capturing physical infrastructure, basic utilities, accessibility, pedagogical and
+Formação Docente}, AFD)~\cite{afd}, capturing physical infrastructure, basic utilities, accessibility, pedagogical and
 ICT equipment, staffing, governance, and the distribution of lower secondary teaching assignments across INEP's five
 qualification tiers. School-level academic outcomes were obtained from the Basic Education Assessment System and
 Development Index (SAEB) release for lower secondary education (\textit{Anos Finais}, grades 6--9)~\cite{ideb}; the mean
@@ -188,22 +188,21 @@ Mathematics and Portuguese mean proficiency (\texttt{VL\_NOTA\_MEDIA}, continuou
 \end{tabularx}
 \end{table}
 
-The data was collected staring from 2019 onwards, given that, before this period, there were many differences in the
-data collected by INEP, which made it difficult to compare the data. To align annual census attributes with biennial
-SAEB evaluation waves (2019, 2021, 2023, and 2025), only the explanatory features of said years were selected. Also, the
+The data was collected from 2019 onwards, given that, before this period, there were many differences in the data
+collected by INEP, which made comparisons across years difficult. To align annual census attributes with biennial SAEB
+evaluation waves (2019, 2021, 2023, and 2025), only the explanatory features of those years were selected. Also, the
 2022 School Census records were mapped as a proxy for the 2021 cycle to mitigate data reporting disruptions during the
-COVID-19 pandemic. From that data, only the formally regulated federal, state, and municipal public schools were
-retained. Also, only those that remained active across all four modeling cycles and reported valid target proficiency
-scores were considered. Then, missing values were treated and derivated features were created. In particular, many
-granular binary and count flags were consolidated into aggregates, such as per class ICT/pedagogical equipment and per
-schools accessibility infrastructure. 
+COVID-19 pandemic. From that data, only the formally regulated federal, state, and municipal public schools that
+remained active across all four modeling cycles and reported valid target proficiency scores were retained. Then,
+missing values were treated and derived features were created. In particular, many granular binary and count flags were
+consolidated into aggregates, such as per-class ICT/pedagogical equipment and per-school accessibility infrastructure. 
 
 
 The curated longitudinal dataset comprises $112{,}873$ school-year observations across $38{,}238$ unique public schools
-characterized by $64$ predictor variables, from which $33$ were categorical or binary indicators and $31$ were numerical
+characterized by $64$ predictor variables, of which $33$ were categorical or binary indicators and $31$ were numerical
 attributes. Analysis of this data shows that the SAEB evaluation distribution is heterogeneous, with geographical and
 institutional factors influencing student performance. Geographically, higher scores can be observed in the Center-South
-regions of Brazil, where averages grade is $5.4$. In the North-Northeast regions, average scores are $4.8$.
+regions of Brazil, where the average score is $5.4$. In the North-Northeast regions, average scores are $4.8$.
 Institutionally, the data shows that schools with more ICT equipment and pedagogical resources tend to achieve better
 performance on SAEB. In addition, the data shows a substantial difference in scores among federal (average $\approx
 6.8$), state ($\approx 5.3$), and municipal ($\approx 5.0$) public schools.
@@ -215,9 +214,9 @@ and surrogate rule extraction. That is, rather than grouping institutions direct
 variables, the framework first learns how infrastructural, staffing, and institutional factors predict student
 proficiency, maps every school into a homogeneous, target-scaled attribution space, partitions schools according to
 shared performance drivers, and distills each discovered group into plain-domain decision rules. For controlled
-benchmarking, the architecture also provides a parallel unsupervised Clustering that bypasses the regression and
-explanation stages to cluster standardized feature matrices directly under identical data splits, evaluation criteria,
-and rule-extraction procedures.
+benchmarking, the architecture also provides a parallel unsupervised clustering baseline that bypasses the regression
+and explanation stages to cluster standardized feature matrices directly under identical data splits, evaluation
+criteria, and rule-extraction procedures.
 
 \subsubsection{Analytical Storage, Leak-Free Partitioning, and Scikit-Learn Pipelines}
 Raw annual census files and multi-sheet spreadsheets were consolidated inside an embedded, columnar DuckDB
@@ -233,9 +232,9 @@ From the partitioned panel, two parallel feature representations were constructe
     \item \textbf{Encoded Modeling Pipeline:} All preprocessing transformations prior to regression were encapsulated
     within composite scikit-learn \texttt{Pipeline} and \texttt{ColumnTransformer} objects. Consequently, whenever the
     workflow runs full training or internal cross-validation, imputation parameters, scaling statistics, and category
-    mappings were fitted exclusively on the active training fold and applied out-of-sample to validation or test folds.
+    mappings are fitted exclusively on the active training fold and applied out-of-sample to validation or test folds.
     Within this transformer, continuous counts and proportions undergo median imputation followed by zero-mean,
-    unit-variance standardization; optional high-cardinality geographic codes were mapped to their normalized empirical
+    unit-variance standardization; optional high-cardinality geographic codes are mapped to their normalized empirical
     training frequencies and standardized; and low-cardinality categorical and binary indicators undergo constant
     missing-value imputation followed by one-hot encoding.
     \item \textbf{Original-Unit Domain Matrix:} Because standardized $z$-scores and fragmented one-hot dummy columns
@@ -281,7 +280,7 @@ structural drivers while shrinking irrelevant attributes toward zero. Numerical 
 by confirming that the maximum reconstruction residual $\max_i \lvert (\phi_0 + \sum_{p=1}^{P}\phi_{i,p}) - \hat{y}_i
 \rvert$ remains at floating-point zero across all splits.
 
-\subsubsection{Stage 3: Explanation-Space Clustering and PCA for visualization}
+\subsubsection{Stage 3: Explanation-Space Clustering and PCA for Visualization}
 School archetypes were identified by partitioning the unscaled training TreeSHAP matrix using K-Means. Crucially, the
 SHAP matrix was intentionally left unstandardized prior to clustering, as this preserves the native attribution
 magnitudes, and therefore ensures that the Euclidean distances reflect genuine differences in educational impact rather
@@ -320,12 +319,13 @@ held-out test schools across precision, recall, and lift, verifying that the ind
 to unseen schools.
 
 \subsubsection{Observability, Reproducibility, and Containerized Deployment}
-All pipeline stages were instrumented using MLflow as a observability layer that records hyperparameters, active feature
-schemas, cross-validation and held-out metrics across all four stages, among others. End-to-end reproducibility was
-enforced through declarative feature configuration files and pinned Python dependency lockfiles managed via \texttt{uv}.
-Also, a multi-seed execution mode was implemented, where it repeats the complete workflow across $N$ independent random
-seeds to report aggregate metrics as $\text{mean} \pm \text{standard deviation}$. Finally, the entire software stack was
-containerized using Docker and orchestrated through Docker Compose, enabling environment-agnostic execution.
+All pipeline stages were instrumented using MLflow as an observability layer that records hyperparameters, active
+feature schemas, cross-validation and held-out metrics across all four stages, among others. End-to-end reproducibility
+was enforced through declarative feature configuration files and pinned Python dependency lockfiles managed via
+\texttt{uv}. In addition, a multi-seed execution mode was implemented that repeats the complete workflow across $N$
+independent random seeds to report aggregate metrics as $\text{mean} \pm \text{standard deviation}$. Finally, the entire
+software stack was containerized using Docker and orchestrated through Docker Compose, enabling environment-agnostic
+execution.
 
 \section{Experiments}
 \subsection{Set-up}
@@ -343,8 +343,8 @@ school-grouped cross-validated RMSE across ensemble size ($200$--$700$ trees), l
 log-uniform), maximum tree depth ($4$--$9$), minimum child weight ($2$--$20$), row and column subsampling ($0.6$--$1.0$
 and $0.5$--$1.0$), and $L_1$/$L_2$ regularization ($10^{-3}$--$10$ and $10^{-2}$--$10$, log-uniform). Following initial
 Silhouette sweeps over $k \in \{3, \dots, 7\}$, the cluster count was fixed at $k = 3$ for both the supervised and
-unsupervised runs, given a further analisys of the elbow curve and the relative little gains that any cluster count $k >
-3$ had on the quality of the data separation. Also, a full-batch K-Means of $10$ centroid initializations was used.
+unsupervised runs, given a further analysis of the elbow curve and the relatively small gains that any cluster count $k
+> 3$ had on the quality of the data separation. K-Means was run in full-batch mode with $10$ centroid initializations.
 Finally, SkopeRules induced cluster descriptions from bagged ensembles of $30$ trees per depth level ($d \in \{2, 3,
 4\}$, $0.8$ row and feature subsampling), retaining deduplicated rules with minimum training precision of $0.50$ and
 minimum recall of $0.05$.
@@ -405,15 +405,14 @@ distribution is unimodal, symmetric, and tightly centered at zero, indicating un
 Projecting the fitted ensembles through TreeSHAP (Stage~2) preserves exact Shapley additivity after aggregating one-hot
 dummy columns back into their $64$ parent predictors, distributing attribution mass across regional, infrastructural,
 and institutional dimensions. Globally, Federal Unit (\texttt{CO\_UF}, mean $\lvert \phi \rvert \approx 0.18$ SAEB
-points) emerges as the strongest predictor---roughly three times larger than the next single school-level
-variable---capturing macro-regional and state-policy disparities. Behind state context, predictive importance is led by
-actionable classroom-normalized ICT and physical resources---specifically audiovisual equipment
-(\texttt{PROP\_EQUIP\_AUDIOVISUAL}), student computers (\texttt{PROP\_PC\_ALUNO}), climate-controlled classrooms
-(\texttt{PROP\_SALAS\_CLIMATIZADAS}), and public sanitation (\texttt{IN\_ESGOTO\_REDE\_PUBLICA} and
-\texttt{IN\_LIXO\_SERVICO\_COLETA})---together with institutional and faculty structure, including adult education
-offering (\texttt{IN\_EJA}), active collegial governance bodies (\texttt{QT\_ORGAOS\_COLEGIADOS}), administrative
-dependency (\texttt{TP\_DEPENDENCIA}), academic calendar duration (\texttt{QT\_DIAS\_LETIVOS}), and Category-1 teacher
-qualification adequacy (\texttt{AFD\_FUN\_AF\_CAT\_1}).
+points) emerges as the strongest predictor, roughly three times larger than the next single school-level variable,
+capturing macro-regional and state-policy disparities. Behind state context, predictive importance is led by actionable
+classroom-normalized ICT and physical resources, namely audiovisual equipment (\texttt{PROP\_EQUIP\_AUDIOVISUAL}),
+student computers (\texttt{PROP\_PC\_ALUNO}), climate-controlled classrooms (\texttt{PROP\_SALAS\_CLIMATIZADAS}), and
+public sanitation (\texttt{IN\_ESGOTO\_REDE\_PUBLICA} and \texttt{IN\_LIXO\_SERVICO\_COLETA}), together with
+institutional and faculty structure, including adult education offering (\texttt{IN\_EJA}), active collegial governance
+bodies (\texttt{QT\_ORGAOS\_COLEGIADOS}), administrative dependency (\texttt{TP\_DEPENDENCIA}), academic calendar
+duration (\texttt{QT\_DIAS\_LETIVOS}), and Category-1 teacher qualification adequacy (\texttt{AFD\_FUN\_AF\_CAT\_1}).
 
 \subsubsection{Explanation-Space Clustering}
 Applying K-Means ($k = 3$) to the unscaled $64$-dimensional TreeSHAP matrix yields geometrically coherent, well-balanced
@@ -479,8 +478,8 @@ replicating the training centroids, dispersion ellipses, and proficiency hierarc
 \subsubsection{Surrogate Rules and Discovered School Archetypes}
 In Stage~4, SkopeRules distilled $30$ non-redundant conjunctive rules ($10$ per cluster) over the original-unit domain
 matrix. As shown in Table~\ref{tab:clustering_metrics}, rule fidelity transfers from training to held-out schools with
-virtually zero degradation (maintaining a mean test precision of $76.3\%$, recall of $66.4\%$, and lift of $5.42$) which
-confirms that the SHAP-space clusters correspond to crisp, observable domain boundaries.
+virtually zero degradation (maintaining a mean test precision of $76.3\%$, recall of $66.4\%$, and lift of $5.42$),
+which confirms that the SHAP-space clusters correspond to crisp, observable domain boundaries.
 
 Examining the extracted rules reveals that supervised SHAP clustering did not merely split Brazilian schools into a
 binary rich-versus-poor dichotomy. Instead, across every repetition (up to label permutation), K-Means uncovered a
@@ -532,7 +531,7 @@ of adequately qualified Category-1 faculty jointly contribute positive SHAP attr
 SAEB score of $5.35$. Conversely, \texttt{C1} groups institutions across the North and non-Cear\'a Northeast with the
 lowest average proficiency ($4.65$); importantly, its rules pair regional location with concrete school-level deficits,
 such as absent computer labs, fewer than one student computer per classroom, limited administrative equipment, and
-scarce collegial governance, which identify a clear physical and institutional targets for capital allocation.
+scarce collegial governance, which identify clear physical and institutional targets for capital allocation.
 
 In contrast, Cluster~\texttt{C2} resists a purely infrastructural explanation. Rather than absorbing Cear\'a into the
 broader Northeastern cluster (\texttt{C1}), K-Means isolates \texttt{CO\_UF == 23} with high rule purity (nearly $90\%$
@@ -607,8 +606,8 @@ unexplored dimensions bound the interpretation of these findings:
     \item \textbf{Associational Rather Than Causal Evidence:} Both TreeSHAP attributions and SkopeRules capture
     predictive correlations rather than causal effects; consequently, funding isolated infrastructural bottlenecks
     flagged by the rules does not guarantee proportional learning gains without complementary pedagogical policies.
-    \item \textbf{Cohort Selection, Proxy Alignment, and Clustering Bias:} Restricting the panel to schools active across
-    all four waves introduces survivorship bias, using 2022 census data as a 2021 proxy may smooth pandemic-era
+    \item \textbf{Cohort Selection, Proxy Alignment, and Clustering Bias:} Restricting the panel to schools active
+    across all four waves introduces survivorship bias, using 2022 census data as a 2021 proxy may smooth pandemic-era
     disruptions, and relying solely on K-Means ($k = 3$) over a single regressor (XGBoost) assumes spherical cluster
     geometry in explanation space.
 \end{itemize}
