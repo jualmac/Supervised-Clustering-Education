@@ -68,8 +68,7 @@ macro-regional infrastructural divide while autonomously isolating Cear\'a as a 
 targeted public investment.
 \end{abstract}
 
-% keywords can be removed
-\keywords{Public Education Policy \and Composite Indicators \and Educational Trajectory}
+\keywords{Public Education Policy \and Supervised Clustering \and Academic Performance}
 
 
 \section{Introduction}
@@ -624,15 +623,16 @@ autonomously isolated Cear\'a as a national positive-outlier regime. Together, t
 how supervised explanation-space clustering can support targeted resource allocation under public planning instruments
 such as the Multi-Year Plan (\textit{PPA}).
 
-Future work should address the limitations identified in Section~5 along four complementary directions: (i)~integrating
-student socioeconomic indicators (such as INEP's INSE) alongside municipal fiscal and school-management datasets to
-disentangle physical bottlenecks from family background; (ii)~conducting regionalized analyses or excluding
+Future work should address not only the limitations identified in Section~5, but also four complementary directions:
+(i)~integrating student socioeconomic indicators (such as INEP's INSE) alongside municipal fiscal and school-management
+datasets to disentangle physical bottlenecks from family background; (ii)~conducting regionalized analyses or excluding
 \texttt{CO\_UF} post-SHAP to uncover finer intra-state infrastructural typologies; (iii)~evaluating alternative
-regressors and non-spherical clustering algorithms (e.g., HDBSCAN or hierarchical clustering) in explanation space; and
-(iv)~extending the panel into longitudinal school-trajectory modeling to track how specific infrastructure investments
-co-evolve with proficiency over successive SAEB cycles.
+regressors (e.g. LightGBM or LSTM for longer series) and non-spherical clustering algorithms (e.g., HDBSCAN or
+hierarchical clustering) in explanation space; and (iv)~extending the panel into longitudinal school-trajectory modeling
+to track how specific infrastructure investments co-evolve with proficiency over successive SAEB cycles.
 
-The code for this project is open source and is freely available on GitHub~\cite{jualmac_2026}.
+In order to help with reproducibility, the author of this paper provides the code for the project in a open source
+format, which is freely available on GitHub~\cite{jualmac_2026} and licensed under the MIT License.
 
 %Bibliography
 \bibliographystyle{unsrturl}
