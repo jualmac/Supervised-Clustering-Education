@@ -608,9 +608,26 @@ unexplored dimensions bound the interpretation of these findings:
 \end{itemize}
 
 \section{Final Considerations and Further Works}
-\lipsum[1-3]
+This paper presented a reproducible, leak-free KDD pipeline based on supervised SHAP clustering to profile Brazilian
+public lower-secondary schools using multi-year INEP microdata. By training a school-grouped XGBoost regressor on $64$
+infrastructural, staffing, and contextual indicators and clustering schools in unscaled TreeSHAP attribution space, the
+framework bridged predictive modeling and programmatic interpretability. Across five independent random-seed
+repetitions, explanation-space clustering ($k = 3$) achieved a $6.38\times$ gain in held-out Silhouette separation,
+retained over half of the regressor's out-of-sample explained proficiency variance ($\eta^2 = 0.2229$), and distilled
+generalizable SkopeRules profiles that both characterized Brazil's macro-regional infrastructural divide and
+autonomously isolated Cear\'a as a national positive-outlier regime. Together, these rule-backed archetypes demonstrate
+how supervised explanation-space clustering can support targeted resource allocation under public planning instruments
+such as the Multi-Year Plan (\textit{PPA}).
 
-The code for this project is open source and is freely available in GitHub~\cite{jualmac_2026}
+Future work should address the limitations identified in Section~5 along four complementary directions: (i)~integrating
+student socioeconomic indicators (such as INEP's INSE) alongside municipal fiscal and school-management datasets to
+disentangle physical bottlenecks from family background; (ii)~conducting regionalized analyses or excluding
+\texttt{CO\_UF} post-SHAP to uncover finer intra-state infrastructural typologies; (iii)~evaluating alternative
+regressors and non-spherical clustering algorithms (e.g., HDBSCAN or hierarchical clustering) in explanation space; and
+(iv)~extending the panel into longitudinal school-trajectory modeling to track how specific infrastructure investments
+co-evolve with proficiency over successive SAEB cycles.
+
+The code for this project is open source and is freely available on GitHub~\cite{jualmac_2026}.
 
 %Bibliography
 \bibliographystyle{unsrturl}
